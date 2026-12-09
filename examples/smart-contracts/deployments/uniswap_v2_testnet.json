@@ -1,0 +1,22 @@
+{
+  "network": "testnet.acechain.io",
+  "chainId": 122766,
+  "rpc": "https://testnet.acechain.io/rpc",
+  "deployedAt": "2026-09-24",
+  "notes": "Redeployed 2026-09-24 with balances and swapExactTokensForTokens. Solidity 0.8, --evm-version shanghai. Pair reserves start at 10000/10000 and move when a swap is included. Not canonical Uniswap V2 bytecode.",
+  "deployer_id_com": "d3802543445ad168fb0c4c0650fdbc66f4313543a7c9cd2012016d2bda51947f",
+  "contracts": {
+    "HelloStorage": "0xf52e34b2f0d6c68fd909ac31870ce469dd2fedfc",
+    "WETH9": "0xaf880d9ddde28d40a3659b73b9107d323a777c03",
+    "UniswapV2Factory": "0xd112d8426388c94fb849b72563cedecc5302f023",
+    "UniswapV2Router02": "0x35111a5a410aeca21ca2b53031c6cb8250593573",
+    "TokenA_TTA": "0xe574c7f90db8f613ecad469a0282076bc2c846f8",
+    "TokenB_TTB": "0xb36ca2dd9e4ac95b55ef391ddfcf4acd1353b383",
+    "Pair_TTA_TTB": "0x86ab956b5887bf9dae20523bc8a5853bc01454f2"
+  },
+  "verified": {
+    "allPairsLength": 1,
+    "pairReservesRaw": "10000000000000000000000 / 10000000000000000000000",
+    "quote100TtaOutTtb": "98.71580343970612"
+  }
+}

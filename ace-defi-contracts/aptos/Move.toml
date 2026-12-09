@@ -1,0 +1,16 @@
+[package]
+name = "AceAptosVault"
+version = "0.1.0"
+upgrade_policy = "immutable"
+authors = []
+
+[addresses]
+ace_vault = "_"
+
+[dev-addresses]
+ace_vault = "0xcafe"
+
+[dependencies.AptosFramework]
+git = "https://github.com/aptos-labs/aptos-framework.git"
+rev = "mainnet"
+subdir = "aptos-framework"

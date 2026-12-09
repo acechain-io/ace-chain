@@ -1,0 +1,44 @@
+[package]
+name = "ace-p2p"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "P2P networking layer for ACE Chain using libp2p"
+
+[dependencies]
+ace-runtime = { workspace = true }
+ace-identity = { workspace = true }
+ace-model = { workspace = true, default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+bincode = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ed25519-dalek = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+metrics = { workspace = true }
+libp2p = { version = "0.57.1", features = [
+    "tcp",
+    "quic",
+    "dns",
+    "noise",
+    "yamux",
+    "gossipsub",
+    "mdns",
+    "identify",
+    "ping",
+    "autonat",
+    "kad",
+    "macros",
+    "tokio",
+    "request-response",
+] }
+futures = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+ace-te = { path = "../ace-te" }
+ace-identity = { workspace = true }

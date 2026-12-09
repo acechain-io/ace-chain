@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Yallet",
+  "version": "1.0",
+  "description": "Yallet",
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "web_accessible_resources": [{
+    "resources": ["*.wasm", "*.js"],
+    "matches": ["<all_urls>"]
+  }],
+  "background": {
+    "service_worker": "wasm-worker.js"
+  },
+  "permissions": []
+}

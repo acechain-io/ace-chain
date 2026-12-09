@@ -1,0 +1,21 @@
+ACE-GF — Atomic Cryptographic Entity Generative Framework
+Copyright (c) 2025-2026 ACE Chain Labs
+
+This directory is ACE Chain's integration of ACE-GF, the reference
+implementation of a cryptographic primitive for deterministic multi-curve key
+derivation. The standalone minimal library is published at
+https://github.com/acechain-io/acegf-wallet.
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+---
+
+### DISCLAIMER
+
+This software and its accompanying documentation are provided **"AS IS"**,
+without warranties of any kind, either express or implied, including but not
+limited to fitness for a particular purpose, merchantability, or non-infringement.
+
+The authors and ACE Chain Labs shall not be liable for any damages or losses
+arising from the use of this software, whether direct, indirect, or consequential.
+**Use at your own risk.**

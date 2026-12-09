@@ -1,0 +1,49 @@
+[package]
+name = "ace-identity"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ACE-GF identity integration for ACE Chain nodes — thin wrapper around acegf-wallet"
+
+[dependencies]
+# Core: delegate all crypto to acegf-wallet
+# native-prove: the canonical native identity (Poseidon id_com) is computed inside ace-gf.
+acegf = { package = "ace-gf", path = "../vendor/acegf-wallet", default-features = false, features = ["native-prove"] }
+ace-runtime = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ed25519-dalek = { workspace = true }
+fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", "default-rng"] }
+zeroize = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+# ace-join: the admission message and transaction encodings, the KEM registration, and the
+# node's libp2p peer ID read from its data directory.
+ace-engine = { workspace = true, optional = true }
+ace-model = { workspace = true, optional = true }
+ace-te = { path = "../ace-te", optional = true }
+libp2p-identity = { version = "0.3", features = ["ed25519", "peerid"], optional = true }
+
+[features]
+deploy-sign = ["dep:ace-runtime"]
+join = ["deploy-sign", "dep:ace-engine", "dep:ace-model", "dep:ace-te", "dep:libp2p-identity"]
+
+[[bin]]
+name = "acegf-deploy-sign"
+path = "src/bin/acegf_deploy_sign.rs"
+required-features = ["deploy-sign"]
+
+[[bin]]
+name = "ace-sponsor-accounts"
+path = "src/bin/ace_sponsor_accounts.rs"
+required-features = ["deploy-sign"]
+
+[[bin]]
+name = "ace-join"
+path = "src/bin/ace_join.rs"
+required-features = ["join"]
+
+[dev-dependencies]
+ace-runtime = { workspace = true }

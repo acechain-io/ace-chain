@@ -1,0 +1,24 @@
+[package]
+name = "ace-vc"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "W3C VC 2.0–aligned verifiable credentials for ACE embedded wallets (EUDI selective disclosure + shielded asset policy gates)"
+
+[features]
+default = []
+
+[dependencies]
+chrono = "0.4"
+ed25519-dalek = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+ace-identity = { workspace = true }

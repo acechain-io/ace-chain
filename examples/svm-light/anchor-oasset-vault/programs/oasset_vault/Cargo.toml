@@ -1,0 +1,30 @@
+[package]
+name = "oasset_vault"
+version = "0.1.0"
+description = "ACE solana-light oAsset PDA vault (Anchor-shaped, dialect program ids)"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.79"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "oasset_vault"
+
+[features]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+default = []
+
+[dependencies]
+# Pin to a version shipped with Agave 2.1.x platform-tools.
+solana-program = "=2.1.0"
+# Force pre-edition2024 transitive versions for cargo-build-sbf (Cargo 1.79).
+indexmap = { workspace = true }
+blake3 = { workspace = true }
+constant_time_eq = { workspace = true }
+base64ct = { workspace = true }
+zeroize = { workspace = true }
+
+[build-dependencies]
+proc-macro-crate = { workspace = true }
+toml_edit = { workspace = true }

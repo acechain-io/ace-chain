@@ -1,0 +1,94 @@
+# syntax=docker/dockerfile:1.7
+
+# Validator / load-test image: ace-node built like deploy/mainnet/Dockerfile (stark only) + portal helper binaries.
+# Build context is this repo: ACE-GF is vendored.
+# mev-ace-core (Cargo.toml) is a git dependency on the public MEV-ACE repository,
+# which the build fetches.
+#
+# Usage (from repo root):
+#   docker build -f deploy/testnet/Dockerfile.linux \
+#     -t registry.acechain.io/ace-node-devnet-bins:latest .
+
+# rust-toolchain.toml pins nightly-2025-07-25 (rustc 1.90 + stwo + ruint).
+FROM rust:bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      clang libclang-dev pkg-config cmake \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install the toolchain pinned in rust-toolchain.toml in its own layer so source
+# changes do not re-download it. bindgen formats its output with rustfmt.
+COPY rust-toolchain.toml rust-toolchain.toml
+RUN rustup toolchain install && rustup component add rustfmt
+
+COPY . .
+
+# Split RUNs so a load-runner feature tweak does not rebuild ace-node.
+# The testnet is configured like mainnet: the same feature list as deploy/mainnet/Dockerfile, never faucet, devnet
+# or soft-timings.
+RUN --mount=type=cache,id=ace-chain-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=ace-chain-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=ace-chain-target-linux-amd64,target=/app/target,sharing=locked \
+    cargo build --release -p ace-node --bin ace-node --features stark
+
+# The load-runner examples sign with Ed25519 / ML-DSA-44 only. `devnet` stays off:
+# these bins talk to RPC and must not compile in ace-rpc/devnet test helpers.
+RUN --mount=type=cache,id=ace-chain-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=ace-chain-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=ace-chain-target-linux-amd64,target=/app/target,sharing=locked \
+    cargo build --release -p ace-rpc \
+        --example pqc_tx_load_runner \
+        --example prepare_pqc_tx_load_accounts \
+        --example sign_attestation_from_seed
+
+# Sponsored CreateAccount for the testnet load-test senders (ace-gf native prover, prod KDF), and
+# ace-join, the validator application and approval of the one-command join.
+RUN --mount=type=cache,id=ace-chain-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=ace-chain-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=ace-chain-target-linux-amd64,target=/app/target,sharing=locked \
+    cargo build --release -p ace-identity --features join --bin ace-sponsor-accounts --bin ace-join
+
+RUN --mount=type=cache,id=ace-chain-target-linux-amd64,target=/app/target,sharing=locked \
+    set -eux; \
+    test -x target/release/ace-node; \
+    test -x target/release/examples/pqc_tx_load_runner; \
+    test -x target/release/examples/prepare_pqc_tx_load_accounts; \
+    test -x target/release/examples/sign_attestation_from_seed; \
+    test -x target/release/ace-sponsor-accounts; \
+    test -x target/release/ace-join; \
+    mkdir -p /out/bin /out/assets; \
+    install -m 0755 target/release/ace-node /out/bin/ace-node; \
+    install -m 0755 target/release/examples/pqc_tx_load_runner /out/bin/pqc_tx_load_runner; \
+    install -m 0755 target/release/examples/prepare_pqc_tx_load_accounts /out/bin/prepare_pqc_tx_load_accounts; \
+    install -m 0755 target/release/examples/sign_attestation_from_seed /out/bin/sign_attestation_from_seed; \
+    install -m 0755 target/release/ace-sponsor-accounts /out/bin/ace-sponsor-accounts; \
+    install -m 0755 target/release/ace-join /out/bin/ace-join; \
+    install -m 0644 ace-rpc/assets/zkace_hfipay_claim_vk.bin /out/assets/zkace_hfipay_claim_vk.bin
+
+# --- Runtime ---
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libssl3 curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /out/bin/ace-node /usr/local/bin/ace-node
+COPY --from=builder /out/bin/pqc_tx_load_runner /usr/local/bin/pqc_tx_load_runner
+COPY --from=builder /out/bin/prepare_pqc_tx_load_accounts /usr/local/bin/prepare_pqc_tx_load_accounts
+COPY --from=builder /out/bin/sign_attestation_from_seed /usr/local/bin/sign_attestation_from_seed
+COPY --from=builder /out/bin/ace-sponsor-accounts /usr/local/bin/ace-sponsor-accounts
+COPY --from=builder /out/bin/ace-join /usr/local/bin/ace-join
+COPY --from=builder /out/assets/zkace_hfipay_claim_vk.bin /opt/ace-assets/zkace_hfipay_claim_vk.bin
+ENV ACE_HFIPAY_CLAIM_VK_PATH=/opt/ace-assets/zkace_hfipay_claim_vk.bin
+
+# The node runs as nobody, as deploy/mainnet/Dockerfile; an empty data volume takes this /data's owner on first mount.
+RUN mkdir -p /data /config && chown 65534:65534 /data
+VOLUME ["/data"]
+
+EXPOSE 18545 31333
+
+USER 65534:65534
+ENTRYPOINT ["ace-node"]
+CMD ["--config", "/config/node.json", "--log-level", "info"]

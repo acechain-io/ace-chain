@@ -1,0 +1,90 @@
+{
+  "_comment": "Fail-closed MAINNET genesis SHAPE only. Replace every REPLACE_* and ceremony field before cut-over. Do NOT copy networks/testnet/genesis.json.",
+  "protocol_version": 3,
+  "accounts": [
+    {
+      "id_com": "REPLACE_FOUNDER_OR_VALIDATOR_ID_COM",
+      "balance": 1001000000000,
+      "auth_pubkey": "REPLACE_32_OR_1312_BYTE_HEX_AUTH_PUBKEY"
+    }
+  ],
+  "validators": [
+    {
+      "id_com": "REPLACE_FOUNDER_OR_VALIDATOR_ID_COM",
+      "stake": 100,
+      "signing_pubkey": "REPLACE_1312_BYTE_HEX_ML_DSA_44_SIGNING_PUBKEY",
+      "capabilities": {
+        "evm_core": true,
+        "btc_payments": false,
+        "solana_light": false
+      },
+      "kem_key": {
+        "ek": "REPLACE_1184_BYTE_HEX_PERIOD_0_ML_KEM_768_KEY",
+        "signature": "REPLACE_2420_BYTE_HEX_ML_DSA_44_REGISTRATION_SIGNATURE"
+      }
+    }
+  ],
+  "_comment_validator_bond": "Required on every chain; same value as scripts/build-mainnet-genesis.py VALIDATOR_BOND. Locked from each genesis validator's account at genesis and from each admitted validator's account at admission. Placeholder value.",
+  "validator_bond": 1000000000000,
+  "genesis_time_ms": 0,
+  "chain_id": 0,
+  "native_token": {
+    "symbol": "ACE",
+    "decimals": 9
+  },
+  "founder_id_com": "REPLACE_FOUNDER_ID_COM",
+  "validator_admission_policy": "founder-provided",
+  "enabled_vm_surfaces": [
+    "native",
+    "evm",
+    "svm",
+    "bvm",
+    "tvm",
+    "move"
+  ],
+  "private_note_controls": {
+    "authority": "REPLACE_FOUNDER_ID_COM",
+    "enabled": false,
+    "shield_paused": true,
+    "transfer_paused": true,
+    "unshield_paused": true
+  },
+  "private_note_admit_native_ace": false,
+  "hfi_claim_relay": "REPLACE_HFI_CLAIM_RELAY_ACCOUNT",
+  "hfi_claim_salt": "REPLACE_32_BYTE_HEX_SALT",
+  "hfi_identifier_issuer_pubkey": "REPLACE_32_BYTE_ED25519_ISSUER_PUBKEY",
+  "canonical_assets": [],
+  "_comment_mev_ace_encrypted": "Same values as scripts/build-mainnet-genesis.py MEV_ACE_ENCRYPTED. Placeholder values: gas_limit of each size bucket, encrypted_byte_fee.",
+  "mev_ace_encrypted": {
+    "kem_period_blocks": 216000,
+    "max_committee_size": 64,
+    "max_encrypted_bytes_per_block": 4194304,
+    "reencap_budget_per_block": 8192,
+    "max_pending_envelopes_per_payer": 16,
+    "max_encrypted_mempool_bytes": 268435456,
+    "size_buckets": [
+      {
+        "bytes": 512,
+        "gas_limit": 1000000
+      },
+      {
+        "bytes": 2048,
+        "gas_limit": 3000000
+      },
+      {
+        "bytes": 8192,
+        "gas_limit": 10000000
+      },
+      {
+        "bytes": 32768,
+        "gas_limit": 30000000
+      },
+      {
+        "bytes": 131072,
+        "gas_limit": 30000000
+      }
+    ],
+    "encrypted_byte_fee": 10
+  },
+  "_comment_omit": "Omit bitcoin_light_client / bitcoin_vault / bitcoin_bridge_controls until production FROST + TVL crawl. Omit BitVM / Phase-B pins. AMM stays default-paused."
+}

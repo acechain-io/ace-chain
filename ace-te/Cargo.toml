@@ -1,0 +1,23 @@
+[package]
+name = "ace-te"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Post-quantum share-then-KEM threshold encryption for the ACE encrypted lane"
+
+# no_std with alloc so that K2 can build it for wasm. No dependency pulls in an
+# RNG: the caller supplies `k` from the operating-system CSPRNG.
+[dependencies]
+fips203 = { version = "=0.4.3", default-features = false, features = ["ml-kem-768"] }
+aes-gcm-siv = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+hkdf = "0.12"
+sha2 = { version = "0.10", default-features = false }
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+proptest = { version = "1.6", default-features = false, features = ["std"] }
+# Only to assert that the mirrored quorum rule equals ace_runtime::config::has_quorum.
+ace-runtime = { workspace = true }
+# Only for the cross-check that derive_member_keypair equals the wallet's ACE-GF derivation.
+acegf = { package = "ace-gf", path = "../vendor/acegf-wallet", default-features = false }

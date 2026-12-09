@@ -1,0 +1,13 @@
+ZK-ACE
+Copyright (c) ACE Chain Labs.
+
+This directory is the in-tree ACE Chain snapshot of ZK-ACE (authorization
+circuits plus ACE-protocol HFI claim and private-note AIR). It is not
+published as an independent third-party crate.
+
+Licensed under the Business Source License 1.1 (BUSL-1.1). See LICENSE.
+
+Production use to operate nodes and validators of the ACE Chain network, and
+clients that interact with it, is permitted by the Additional Use Grant in
+LICENSE. Any other commercial production use requires a separate commercial
+license from ACE Chain Labs until the Change Date specified in LICENSE.

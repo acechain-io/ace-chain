@@ -1,0 +1,20 @@
+[package]
+name = "ace-bitvm-exit"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ace-defi = { workspace = true }
+ace-model = { workspace = true }
+ace-runtime = { workspace = true }
+bincode.workspace = true
+bitcoin = { version = "0.32", features = ["serde"] }
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ed25519-dalek = { workspace = true }

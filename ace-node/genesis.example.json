@@ -1,0 +1,64 @@
+{
+  "accounts": [
+    {
+      "id_com": "aced1qqqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsz8yns8y",
+      "balance": 1000000000,
+      "auth_pubkey": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "id_com": "aced1qqpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyxvnh6k",
+      "balance": 500000000,
+      "auth_pubkey": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "id_com": "aced1qqpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsx0ntw6y",
+      "balance": 250000000,
+      "auth_pubkey": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "id_com": "aced1qrfcqf2rg3ddz68mp3xqv58ah3n0gvf4gwnunnfqzgqk62762x2875qukf7",
+      "balance": 10000000000000000000,
+      "auth_pubkey": "df5e2d4936d5675cea951751a571bdaada684fb6cdcc3473db8a6db503284731f0ea31693ae252b71f2fe83fd3516c29f22bfd731b896b15b0c9c5ac7ac8ab3e36cf1541d4b62e01f01d193283f7881748d128504f9d12f037beef87bc54043ce165dcca55f2221963c1722a8f64a81be7c3d612b50b6c83d61ffcfcf286ef00efaa4a346312aa2191972b3889fd7f389152d14bc8b24ee803842856c53ab8a968db1ad2bef7ffaa0075e44755021bdf5752cbb4fcc96dcd83a2416360087eaa6b906106b39402cee590385619b113547d4dd9b68904e0b21dc62adfd2168f1dbf5b4ce3110929e3f7c91931c5a639d3fcf3623432bc48e4896f27ed735888d5feaaf3f9555ad58c472ef46c8093e206bf73e272da6653c4a6e210acbe7ecd399d6ec887abe5b0488470d406d6b397061bfa35dacf227e136bb968055b1025bf3aa39019a5ac58f9b9df5e634a22077163a6ffbfe98d0fc9c629111a7718acf0452145a8020398df1703cc2a70c4142ce2520f43431f8416f553aae0a3dc2ca953e2a827a2df1b84754635338a7881d798b771badae1f110b5d0a83bc419a02fc8abaa2df2b48883e0c64f308675f1c2b817d24f61a4afb8737897155cbbfd23e94940769828bba6db24fcdb5cfaf87c2f172332b075d03edbd06e20d7f9a9e4f15a7e04642a51042a4eff0b64c6bb1aaf0a1aeff215394fc2b6bb5083d3b486315cf65aa9bc9b0b196a20992d61e804f613949212868c5421acdc2e8c35c263226c44df41e924cdf3e58393ca3ee70a24e0b37cbe5a9ea18fda7b42c9f9fb340ed1396a578d6834b41440ee8e620a6bd973dbb2ddefbd097049e15918f4b6649ff64cb2bbfd1844121baab7075ab7c095ec5e168f25db82290b6e19567120f1acae96e392d13864bdef4122e14f4b28c51b01db6a143313335045a5b19954ad54e58cff42eea1417311da6b980812aeea3e5f52d39082454b1667cd33e32ce9937726e1340fa020021b533e8fc040238adecf46a6350f7f129c5abac2389073f5ef060af3304265d8c1305d3a5bd9b1b9bcbcc43ef0bbe17f46a126630f2b5547c539ea3eb381a7eae95250d6c4c7867098544327bca9d9dc636f05e43a8b06f8d34765c29866f28f71ba97a9f42dc61083fc7d7359415443a68458151772af393f328b8bc0725154136e56d76eda7bf3e0af5cbfebb06ac87e308a3c73e4d609153e6e4e38cd30053412e0eb0ed5636b0d9f6ddadd26303fa2bad8af6d52da30108191e5e61e19d90890bfa98b920811647df9e5dd1fbdc30a166be8a4d1d94110b8794d6394995db90dd70c4fea3fc1fc7dd6e41a68434303426fbfbeacdee97c592f85487a7cec17f7a770a4a1f172321f8ec2b0721db8075a9d9a1aad19430f707169a1cd35e5a468bce3c97c71f11d9dd75cacb42cf2a30960baedce1831fdb07fcb4986a3cfadb73bfdfb15f264387e69d4a8ca4a5e0dce266b4ea90c1210132a20ef51eeee07651fff43c43b3a7390347902c3e854920fda63226a137288661391de7476caa2f491a6f19be770cf5d80cfce3b3b91b7200afe88287e371bb4508bf425b6925afe141d2db6bd5ef4c0a35686a3145cda4991bdf4c67f27c9c4cc9a6de27ec3e0c209df2a557f832b32d996f8dee0acae307b2854fa35a7e46447ce7b429d47688d85ed3271f82203547efe6c2a51d41f939ecc6b3a49418dbfde5e25a3eb4ae8f1e521ad5de32f64bdba66f3f4fb001d19e315dcbb1246fa20d5cd4e6f05f5c87940589d0fb3352e8aa33b0328467156a8ccd75c8826eb2b8c4a90fde2c90742d8023480753d2c3d7af69e9dcd8ee9474706df1dea70"
+    }
+  ],
+  "validators": [
+    {
+      "id_com": "aced1qqqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsz8yns8y",
+      "stake": 100,
+      "signing_pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "capabilities": {
+        "evm_core": true,
+        "btc_payments": true,
+        "solana_light": true
+      }
+    },
+    {
+      "id_com": "aced1qqpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyxvnh6k",
+      "stake": 80,
+      "signing_pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "capabilities": {
+        "evm_core": true,
+        "btc_payments": true,
+        "solana_light": true
+      }
+    },
+    {
+      "id_com": "aced1qqpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsx0ntw6y",
+      "stake": 50,
+      "signing_pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "capabilities": {
+        "evm_core": true,
+        "btc_payments": true,
+        "solana_light": false
+      }
+    }
+  ],
+  "validator_bond": 100000000,
+  "genesis_time_ms": 1774071000000,
+  "chain_id": 2766,
+  "native_token": {
+    "symbol": "ACE",
+    "decimals": 9
+  },
+  "founder_id_com": "aced1qrfcqf2rg3ddz68mp3xqv58ah3n0gvf4gwnunnfqzgqk62762x2875qukf7"
+}

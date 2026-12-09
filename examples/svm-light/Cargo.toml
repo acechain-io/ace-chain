@@ -1,0 +1,30 @@
+[package]
+name = "ace-svm-light-examples"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "counter_port"
+path = "counter_port.rs"
+
+[[bin]]
+name = "oasset_vault"
+path = "oasset_vault.rs"
+
+[[bin]]
+name = "submit_svm_light"
+path = "submit_svm_light.rs"
+
+[dependencies]
+ace-n-vm = { workspace = true }
+ace-model = { workspace = true }
+ace-runtime = { workspace = true }
+ace-engine = { workspace = true }
+ace-svm-light-port = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }

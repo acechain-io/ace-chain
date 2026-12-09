@@ -1,0 +1,9 @@
+{
+  "attestation_digest": "8545d16879138b8e6759db3d764518e945f8efe6b769a6a435857b9a5d3435ef",
+  "deposit_id": "04b0afbedf0a178e20b376fbbf99121b468c0f9aa25c7ad84be633dfd3cceff4",
+  "deposit_leaf": "74ca4fe5808dfa443820ad825b357997db3eea75d5817aa7303aad8a4f0c2590",
+  "destination_domain": "b73cdf7ae79ec146761bd9e5350c284319d8a6afaef8f2cb1a40694d656be7e2",
+  "header_digest": "cc8ec168f0cd66cb2a620bb10eeb5a74de390c281fd2bc2d7c082c71db15cafb",
+  "vault_id": "be55991add84d58bbb561efa2c7103c2a72f6870dc0e9dd6db7696cd5ffaf281",
+  "withdrawal_leaf": "665582892833e43b5e2113b224dcf23331b42e10e550269ab8870e3336768526"
+}

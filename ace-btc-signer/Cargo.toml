@@ -1,0 +1,44 @@
+[package]
+name = "ace-btc-signer"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bitcoin = "0.32"
+frost-secp256k1-tr.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ace-defi = { workspace = true }
+ace-model = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
+# DKG round-2 packages are encrypted to their recipient.
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+# The bridge service signs ACE transactions as the founder and the claim account.
+acegf = { package = "ace-gf", path = "../vendor/acegf-wallet", default-features = false, features = ["native-prove"], optional = true }
+ace-runtime = { workspace = true, optional = true }
+
+[features]
+# The resident bridge service; off for the signer and the vault tool.
+bridge-service = ["dep:acegf", "dep:ace-runtime"]
+
+[dev-dependencies]
+# Golden check of the Portal's deposit PSBT (tests/deposit_psbt_golden.rs).
+ace-btc-wallet = { path = "../ace-btc-wallet" }
+
+[[bin]]
+name = "ace-btc-signer"
+path = "src/main.rs"
+
+[[bin]]
+name = "ace-btc-bridge-service"
+path = "src/bin/ace-btc-bridge-service/main.rs"
+required-features = ["bridge-service"]

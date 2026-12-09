@@ -1,0 +1,15 @@
+{
+  "name": "ace-defi-contracts-tron",
+  "version": "0.1.0",
+  "description": "Tron L2 vault contracts for ACE DeFi",
+  "scripts": {
+    "test": "hardhat test",
+    "compile": "hardhat compile"
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^3.0.0",
+    "@openzeppelin/contracts": "^5.0.0",
+    "hardhat": "^2.19.0"
+  }
+}

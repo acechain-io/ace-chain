@@ -1,0 +1,22 @@
+{
+  "name": "ace-sdk",
+  "private": true,
+  "type": "module",
+  "description": "Client SDKs for applications on ACE: one directory per SDK.",
+  "workspaces": [
+    "account",
+    "deposit",
+    "vc"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "22.7.5",
+    "@wagmi/core": "3.6.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "viem": "2.57.3"
+  }
+}

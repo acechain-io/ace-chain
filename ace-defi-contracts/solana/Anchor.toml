@@ -1,0 +1,13 @@
+[toolchain]
+anchor_version = "0.30.1"
+
+[features]
+seeds = false
+skip-lint = false
+
+[programs.localnet]
+ace_sol_vault = "FL3dUJEk5deEn334yvcofvRgMjhe4qgNnbSizDAPcWXb"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"

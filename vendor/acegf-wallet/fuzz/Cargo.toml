@@ -1,0 +1,54 @@
+[package]
+name = "ace-gf-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+# Standalone package: it must not be pulled into a workspace rooted above, or
+# `cargo fuzz` would inherit the wallet's release profile and lockfile.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+base64 = "0.21"
+ed25519-dalek = "2"
+serde_json = "1"
+# The package is `ace-gf`; `acegf` is only the lib name used in `use` paths.
+ace-gf = { path = ".." }
+
+# This package is its own workspace root, so the wallet's `[patch.crates-io]`
+# does not reach it. Without this, fuzzing would exercise upstream fips204 from
+# crates.io instead of the vendored copy the wallet actually ships.
+[patch.crates-io]
+fips204 = { path = "../vendor/fips204" }
+
+[[bin]]
+name = "solana_serialized_tx"
+path = "fuzz_targets/solana_serialized_tx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bitcoin_address"
+path = "fuzz_targets/bitcoin_address.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hybrid_payload_json"
+path = "fuzz_targets/hybrid_payload_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ffi_xkem_input"
+path = "fuzz_targets/ffi_xkem_input.rs"
+test = false
+doc = false
+bench = false

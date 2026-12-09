@@ -1,0 +1,25 @@
+{
+  "name": "@ace-sdk/account",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ACE native accounts: sign and send EVM calls from an ACE-GF identity (Node), open and bind an identity in the browser.",
+  "exports": {
+    "./node": "./src/node/index.ts",
+    "./node/sponsor": "./src/node/sponsor.ts",
+    "./browser/wallet-api": "./src/browser/walletApi.ts",
+    "./browser/identity-binding": "./src/browser/identityBinding.ts",
+    "./browser/wagmi-connector": "./src/browser/wagmiConnector.ts"
+  },
+  "peerDependencies": {
+    "@wagmi/core": "3.x",
+    "viem": "2.x"
+  },
+  "peerDependenciesMeta": {
+    "@wagmi/core": { "optional": true },
+    "viem": { "optional": true }
+  },
+  "scripts": {
+    "test": "ACE_GF_WASM_DIR=../../vendor/acegf-wallet/pkg tsx --test test/*.test.ts"
+  }
+}

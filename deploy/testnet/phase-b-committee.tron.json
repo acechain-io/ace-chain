@@ -1,0 +1,10 @@
+{
+  "epoch": 1,
+  "destination": "tron",
+  "scheme": "secp256k1",
+  "validators": [
+    "0x94fecec57ab8dfbe5bbe7774eaf9d09db90abfe3be67b6e1caff4fde79c0300e:0xaf7008b15A47d518163B3d4072fD1B5d901BBc3a:100",
+    "0xee5a157f608f6f633112e27aece09f404ff695c21e97029f8c4f8b9ad479cb81:0xc1f7b68A7f479416c4C2512D63eA3CEC438733f2:100",
+    "0x33a3ceeae6a53e6ab946f56b5d7b7e2d6eb36c97a98b95317a3b057ca0082f4d:0x8F1f3E8418c08E2ef0ad8627127EF42FEAe93c15:100"
+  ]
+}

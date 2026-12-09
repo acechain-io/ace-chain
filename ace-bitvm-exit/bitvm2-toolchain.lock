@@ -1,0 +1,6 @@
+# Reviewed upstream BitVM2 developer-preview source.
+# This is an input to graph generation, never an ACE consensus dependency.
+repository=https://github.com/BitVM/BitVM.git
+commit=7d1ca3660cac08aab62e76f3aa4daec0d7403ecc
+license=MIT
+production_allowed=false

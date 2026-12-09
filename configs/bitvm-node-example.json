@@ -1,0 +1,28 @@
+{
+  "chain_id": 122766,
+  "rpc_port": 8545,
+  "p2p_port": 30333,
+  "validator": true,
+  "btc_payout_observer": {
+    "rpc_url": "http://127.0.0.1:38332",
+    "rpc_user": "ace",
+    "rpc_password": "change-me",
+    "bitcoin_network": 3,
+    "candidates_path": "/var/lib/ace/btc-payout-candidates.json",
+    "poll_interval_secs": 60
+  },
+  "btc_bitvm_validator_pin": {
+    "epoch": 1,
+    "vault_version": 1,
+    "validator_set_commitment": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "phase_b_attestor": {
+    "destination": "ethereum",
+    "epoch": 1,
+    "secp_key_path": "/var/lib/ace/phase-b-attestor.key",
+    "validators": [
+      "0x1111111111111111111111111111111111111111111111111111111111111111:0x2222222222222222222222222222222222222222:100",
+      "0x3333333333333333333333333333333333333333333333333333333333333333:0x4444444444444444444444444444444444444444:100"
+    ]
+  }
+}

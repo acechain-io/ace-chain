@@ -1,0 +1,24 @@
+[package]
+name = "ace-coreg"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Collaborative registration: one registration produces an ACE-GF wallet, a signed multi-chain receive profile, an inline on-chain VA-DAR recovery record, and an HFI recipient binding — fully on ace-chain, no external storage."
+
+[dependencies]
+ace-identity = { workspace = true }
+ace-hfi-pay = { workspace = true }
+ace-vadar = { workspace = true }
+ace-runtime = { workspace = true }
+ace-model = { workspace = true }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+bip39 = "2.2"

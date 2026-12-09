@@ -1,0 +1,14 @@
+[
+  {"name": "object keys sort", "input": "{\"b\":1,\"a\":2,\"aa\":3}", "canonical": "{\"a\":2,\"aa\":3,\"b\":1}"},
+  {"name": "keys sort by UTF-16 code units, not code points", "input": "{\"\\ue000\":1,\"\\ud83d\\ude00\":2}", "canonical": "{\"\ud83d\ude00\":2,\"\ue000\":1}"},
+  {"name": "nested values", "input": "{\"z\":[null,true,false,{\"y\":\"\",\"x\":[]}],\"a\":{}}", "canonical": "{\"a\":{},\"z\":[null,true,false,{\"x\":[],\"y\":\"\"}]}"},
+  {"name": "string escapes", "input": "\"\\u0001\\b\\t\\n\\f\\r\\\"\\\\\\/\\u007f\\u00e9\"", "canonical": "\"\\u0001\\b\\t\\n\\f\\r\\\"\\\\/\u007f\u00e9\""},
+  {"name": "whole number written with a fraction or exponent", "input": "[1.0,1E2,-0]", "canonical": "[1,100,0]"},
+  {"name": "largest safe integers", "input": "[9007199254740991,-9007199254740991]", "canonical": "[9007199254740991,-9007199254740991]"},
+  {"name": "2^53 is not exact in a double", "input": "9007199254740992"},
+  {"name": "2^53 + 1 rounds in a double", "input": "9007199254740993"},
+  {"name": "large u64", "input": "18446744073709551615"},
+  {"name": "fraction", "input": "1.5"},
+  {"name": "integer-valued exponent above the safe range", "input": "1e21"},
+  {"name": "lone surrogate", "input": "\"\\ud800\""}
+]

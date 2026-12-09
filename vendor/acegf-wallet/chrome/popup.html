@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mnemonic Manager</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="container">
+    <h2>Mnemonic Manager</h2>
+
+    <form id="mnemonicForm">
+        <div class="form-group">
+            <label for="mnemonic">Mnemonic</label>
+            <textarea
+                    id="mnemonic"
+                    rows="4"
+                    placeholder="Please provide mnemonic if you want to restore a wallet..."
+            ></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="passphrase">Passphrase</label>
+            <input
+                    type="password"
+                    id="passphrase"
+                    placeholder="Please input passphrase ..."
+            >
+        </div>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="button-group">
+            <button type="button" id="restoreBtn" class="btn btn-primary">Restore</button>
+            <button type="button" id="generateBtn" class="btn btn-secondary">Generate</button>
+        </div>
+    </form>
+
+    <div id="resultContainer" class="result-container hidden">
+        <div class="result-message" id="resultMessage"></div>
+    </div>
+</div>
+
+<script src="pkg/acegf.js" type="module" ></script>
+<script src="popup.js" type="module" ></script>
+</body>
+</html>

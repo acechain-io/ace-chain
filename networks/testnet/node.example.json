@@ -1,0 +1,39 @@
+{
+  "chain_id": 122766,
+  "rpc_port": 18545,
+  "rpc_bind_addr": "0.0.0.0",
+  "p2p_port": 31333,
+  "bootnodes": [],
+  "bootstrap_peers": [
+    "/dns4/boot1.testnet.acechain.io/tcp/31333/p2p/12D3KooWMcKjJsnvRyXEUrJ8qybm8VdY1dCHB8AQYiAuBmTtyjfu",
+    "/dns4/boot2.testnet.acechain.io/tcp/31333/p2p/12D3KooWGjUPn8knbD9Wkk2rheMhazDmiJEHnJYCcfDYGyZAhygo",
+    "/dns4/boot3.testnet.acechain.io/tcp/31333/p2p/12D3KooWGUzfLB6TAXkBWad17bnub9gbZqGmpYhvxLKPzsDSLy8m"
+  ],
+  "require_authenticated_bootstrap": true,
+  "validator": false,
+  "validator_key": null,
+  "validator_signing_seed": null,
+  "validator_kem_root": null,
+  "proof_mode": "production",
+  "mev_ace_activation_slot": 0,
+  "genesis_path": "/config/genesis.json",
+  "data_dir": "/data",
+  "public_node_registry_url": "https://testnet.acechain.io",
+  "peer_discovery_rpc_urls": [
+    "https://testnet.acechain.io/rpc"
+  ],
+  "public_node_roles": [
+    "relay"
+  ],
+  "private_note_controls": {
+    "authority": "acet1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6auaew5",
+    "enabled": false,
+    "shield_paused": true,
+    "transfer_paused": true,
+    "unshield_paused": true
+  },
+  "_comment_bitvm_phase_b": "BitVM / Phase B production peg is disabled on this public template.",
+  "btc_bitvm_validator_pin": null,
+  "phase_b_attestor": null,
+  "private_note_admit_native_ace": false
+}

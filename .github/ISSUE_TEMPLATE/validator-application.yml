@@ -1,0 +1,42 @@
+name: Validator application
+description: Ask the founder to approve the validator seat your node applied for with join.sh --validator.
+title: "Validator application: <id_com>"
+labels: ["validator-application"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Run `./deploy/join/join.sh --validator` first. When it finishes, it prints the Portal's reply as JSON;
+        copy `id_com` and `peer_id` from its `application` object into the fields below. Both are public values.
+        Never paste your password, the identity words or the contents of the data volume.
+  - type: input
+    id: id_com
+    attributes:
+      label: id_com
+      description: The `application.id_com` value (64 hex characters).
+    validations:
+      required: true
+  - type: input
+    id: peer_id
+    attributes:
+      label: Peer ID
+      description: The `application.peer_id` value.
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: Hosting
+      description: Region and provider of the host, for example "Frankfurt, Hetzner".
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: Operator experience
+      description: Networks you have run nodes or validators for, and how you monitor them.
+  - type: input
+    id: contact
+    attributes:
+      label: Contact (optional)
+      description: A way to reach you about the node besides this issue.

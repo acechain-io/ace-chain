@@ -1,0 +1,66 @@
+[
+  {
+    "name": "domain ab, claim c",
+    "challenge": "req-1",
+    "domain": "ab",
+    "operationClass": 1,
+    "epoch": 7,
+    "claims": [
+      {
+        "id": "c",
+        "value": true
+      }
+    ],
+    "gate": "3ea8ee1c716112e919d83af4428399d43b83b9b4388d31da2b7f5da6c7480802"
+  },
+  {
+    "name": "domain a, claim bc",
+    "challenge": "req-1",
+    "domain": "a",
+    "operationClass": 1,
+    "epoch": 7,
+    "claims": [
+      {
+        "id": "bc",
+        "value": true
+      }
+    ],
+    "gate": "ae00a1984f6dcdfeb330d01d259202f6fa513f32ba2034a3de69e816dd0b6f27"
+  },
+  {
+    "name": "two claims sorted by id",
+    "challenge": "unshield-req-1",
+    "domain": "ace:shielded-pool",
+    "operationClass": 3,
+    "epoch": 42,
+    "claims": [
+      {
+        "id": "resident_country",
+        "value": "DE"
+      },
+      {
+        "id": "age_over_18",
+        "value": true
+      }
+    ],
+    "gate": "c9323868aa12f0cbc88cac4f2d932b4ab43754373d24910689f009a5b1d8d486"
+  },
+  {
+    "name": "claim ids sorted by UTF-16 code units, not UTF-8 bytes",
+    "challenge": "req-1",
+    "domain": "ab",
+    "operationClass": 1,
+    "epoch": 7,
+    "claims": [
+      {
+        "id": "\uff61",
+        "value": true
+      },
+      {
+        "id": "\ud83d\ude00",
+        "value": true
+      }
+    ],
+    "gate": "e466233da24061a73be3804ab5ce281492a9a7075d789640c58abbdde3e46858"
+  }
+]

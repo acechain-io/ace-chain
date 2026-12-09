@@ -1,0 +1,5049 @@
+{
+  "about": "Source of the developer page served at the root of ACE mainnet's public RPC. scripts/gen-rpc-docs.py checks this file against the #[method] definitions in ace-rpc/src and writes the home page (index.html, from highlights) and the API documentation (docs.html), and the testnet pages from the \"testnet\" entries (title, overview, network and wallet). Every method in ace-rpc must appear in exactly one of: methods (published), being_enabled (feature not yet open on mainnet; moved into methods once it is) or not_public_on_mainnet.",
+  "title": "ACE Chain JSON-RPC",
+  "overview": [
+    "This is the public JSON-RPC endpoint of ACE Chain mainnet. It serves the native ACE interface (ace_* methods) and an Ethereum-compatible interface (eth_*, net_* and web3_* methods) over HTTPS POST and WebSocket.",
+    "Requests follow JSON-RPC 2.0. Parameters are positional unless noted otherwise."
+  ],
+  "highlights": [
+    {
+      "name": "Post-quantum native chain",
+      "text": "ML-DSA-44 is a first-class signature, not a bolt-on layer. ~1,600 TPS committed with ML-DSA-44 on 3 validators (4 vCPU / 8 GB each), with signatures verified in parallel. Gossip relays each transaction with a 32-byte hash in place of its 2.4 KB signature, and validators fetch the full signature directly, so post-quantum signatures don't multiply across the network.",
+      "link": "#features"
+    },
+    {
+      "name": "Hash-based account signatures",
+      "text": "An account can add a hash-based post-quantum key (SLH-DSA-SHA2-128s, FIPS 205), whose security rests only on hash functions, and sign any transaction with it. The Portal wallet lets you choose Ed25519, ML-DSA-44 or SLH-DSA for each transaction."
+    },
+    {
+      "name": "ZK-ACE authorization",
+      "text": "Authorize a transaction with a STARK proof instead of a signature: no public key and no signature ever goes on chain. Post-quantum, no trusted setup, ~1 ms to verify. One batch proof can cover many transfers.",
+      "link": "#m-ace_submitZkTransfer",
+      "note": "Independent technical security assessment by Valens Research (valens.me)",
+      "note_link": "https://valens.me"
+    },
+    {
+      "name": "Zero-friction onboarding",
+      "text": "Start with an email and a passphrase instead of a seed phrase, get paid directly at your email address, and derive addresses across 7 major ecosystems from a single master key. Web2 users and multi-chain natives can onboard without learning a new wallet.",
+      "link": "#g-accounts"
+    },
+    {
+      "name": "Native identity accounts",
+      "text": "Your address is an identity, not a public key. Swap or upgrade keys (ML-DSA-44, Ed25519) without changing your address. One recovery phrase also gives you your Bitcoin, EVM, Solana, Cosmos, Polkadot and Tron addresses.",
+      "link": "#g-accounts"
+    },
+    {
+      "name": "HFI Pay",
+      "text": "Human-Friendly Identifier: pay someone by email instead of a hex address. The email stays off chain; the chain records only a payment intent and a blinded binding that the recipient opens to claim.",
+      "gate": "Phased Rollout"
+    },
+    {
+      "name": "VA-DAR",
+      "text": "Vendor-Agnostic Deterministic Artifact Resolution: recover your wallet with email + passphrase, with no custodian. Nodes keep only a passphrase-derived ID pointing to your encrypted backup and never your email. Your recovery phrase remains the master backup.",
+      "gate": "Phased Rollout"
+    },
+    {
+      "name": "Fast BFT finality",
+      "text": "500 ms blocks (two per second) on mainnet and on the testnet. Soft finality as soon as 2/3 of validators vote; hard finality once the proof-based finality certificate is verified.",
+      "link": "#m-ace_getFinalityStatus"
+    },
+    {
+      "name": "No GPU, commodity servers",
+      "text": "Validators never generate proofs: wallets prove on the user's own device, and validators only verify those proofs, check signatures in parallel on the CPU and execute transactions. The node has no GPU dependency, and nothing in block production or finality needs one, so validators and full nodes run on ordinary servers. Mainnet validators are limited to 4 CPU cores and 8 GB of RAM, so larger hardware gives no operator an advantage."
+    },
+    {
+      "name": "Flat, predictable fees",
+      "text": "0.00002 ACE per transaction; EVM transactions also pay their declared gas at a fixed 1 gwei. No gas auctions, no fee spikes.",
+      "link": "#differences"
+    },
+    {
+      "name": "Encrypted mempool",
+      "text": "Transactions in the ACE encrypted lane stay confidential until their order is final, unless validators holding more than one third of the voting power collude. The wallet encrypts each transaction under a fresh key, splits that key into threshold shares and seals each share to one validator's ML-KEM-768 key. Encryption uses only the NIST-standardized post-quantum KEM ML-KEM-768 and symmetric primitives, and validators sign consensus votes and key registrations with ML-DSA-44, so the confidentiality of an envelope involves no elliptic-curve or pairing assumption; an envelope signed with an Ed25519 account key is not post-quantum in its authorization. Execution order is randomized by the protocol; with four or more validators it cannot be chosen by the block producer, while with three validators a single validator can choose among a few possible orders by voiding some envelopes. Once the order is final, transaction contents become public shortly before execution.",
+      "link": "#g-encrypted"
+    },
+    {
+      "name": "n-VM",
+      "text": "Many VMs, one chain, one state. EVM, Bitcoin, Solana, Move (Aptos-style) and Tron engines run on the same state and the same token ledger, each behind its own on/off switch in the genesis file.",
+      "link": "#features"
+    },
+    {
+      "name": "EVM",
+      "text": "Deploy Solidity with Foundry, Hardhat, ethers or viem, and native tokens show up as ERC-20s. The same vault contract serves Ethereum, Base and BSC; mainnet connects Base.",
+      "link": "#g-evm"
+    },
+    {
+      "name": "Bitcoin (BVM) & oBTC",
+      "text": "Bitcoin on ACE through a threshold-signed (FROST) federated vault checked by a Bitcoin light client, with one oBTC shared by every VM. Unilateral refund: each deposit goes to its own Taproot address, and if the vault does not take it in time, the depositor takes the BTC back alone."
+    },
+    {
+      "name": "Solana (SVM)",
+      "text": "Solana-style programs, the engine for native tokens and NFTs and a subset of Solana-named RPC methods.",
+      "link": "#g-solana"
+    },
+    {
+      "name": "Move (Aptos-style)",
+      "text": "Move contracts on ACE-MBF, ACE's Move bytecode subset (not the Aptos or Sui VM), and a vault on Aptos.",
+      "link": "#m-ace_submitSignedPayload"
+    },
+    {
+      "name": "Tron (TVM)",
+      "text": "Tron-style contracts, run by the EVM engine, and a vault on Tron.",
+      "link": "#m-ace_submitSignedPayload"
+    },
+    {
+      "name": "BSC",
+      "text": "BSC uses the same EVM vault contract as Ethereum and Base."
+    },
+    {
+      "name": "Token registry",
+      "text": "Native coins and tokens from other chains (such as BTC and USDC on Base) are registered on ACE and map to one ACE token that every VM can use. The same token from several chains shares one balance on ACE.",
+      "link": "#m-ace_getCanonicalAsset"
+    },
+    {
+      "name": "oUSDC from Base",
+      "text": "USDC on Base becomes oUSDC on ACE. Withdrawals are released only against a Merkle proof under a root certified by ACE validators. The vault has no admin withdrawal, and it has a permissionless escape path if validators stop committing.",
+      "link": "#g-crosschain"
+    },
+    {
+      "name": "Native NFTs & tokens",
+      "text": "NFTs and tokens are built into the chain itself: create a collection, mint, transfer and burn one-of-a-kind NFTs, and issue new tokens.",
+      "link": "#g-nft"
+    },
+    {
+      "name": "Encrypted NFTs",
+      "text": "Post-quantum encrypted NFT content. The wallet encrypts locally with X25519 + ML-KEM-768 and stores the ciphertext on chain (up to 512 KiB). The minting wallet seals it to the recipient's keys, so content harvested now can't be cracked later by a quantum computer. Good for private messages, unlockable content and sealed digital goods.",
+      "link": "#m-ace_buildNftMintUniqueEncrypted"
+    },
+    {
+      "name": "Verifiable Credentials",
+      "text": "Built in: an on-chain registry of trusted issuers and the attestations they sign, so assets can require credentials without putting personal data on chain. Any account can apply to become an issuer.",
+      "link": "#g-vc"
+    },
+    {
+      "name": "Private Notes",
+      "text": "Private transactions alongside transparent balances: your wallet proves locally, and the chain verifies without seeing amounts or recipients. Monthly viewing keys: hand an auditor one month, like a bank statement, and nothing else."
+    },
+    {
+      "name": "Receive policy",
+      "text": "Choose who can pay you: anyone, an allowlist, or nobody.",
+      "link": "#m-ace_getReceivePolicy"
+    }
+  ],
+  "wallet": [
+    "The wallet button at the upper right of this page opens a web wallet. It runs in this browser and sends its requests to this RPC address; the mnemonic and the passphrase do not leave the browser.",
+    "It creates a wallet or restores one from its mnemonic, shows native ACE and token balances with recent activity, holds private notes, and has the encrypted messages, contacts, encrypted storage and contact profile built on native NFTs. Private notes follow the state of the private-note pool: while the pool is closed, the wallet reports it as closed.",
+    "Wallets are stored separately for each website (browser origin). A wallet created on another website, such as the ACE testnet Portal, does not appear here; restore it on this page with Restore Existing and its mnemonic.",
+    "HFI Pay (payments to an email address), email restore (VA-DAR), contact links and QR codes, and links to Portal pages need the Portal and are marked Phased Rollout in the wallet."
+  ],
+  "network": {
+    "name": "ACE Chain",
+    "chain_id": 122776,
+    "chain_id_hex": "0x1df98",
+    "native_currency": {
+      "name": "ACE",
+      "symbol": "ACE",
+      "decimals": 18
+    },
+    "address_prefix": "ace1",
+    "rpc_url": "https://rpc.acechain.io",
+    "websocket_url": "wss://rpc.acechain.io",
+    "home_url": "/",
+    "docs_url": "/docs",
+    "issuer_url": "/issuer"
+  },
+  "features": [
+    "Native ACE accounts, identified by Bech32m addresses with the prefix ace1 (or the equivalent 32-byte hex identity commitment) and authorized by ML-DSA-44 or Ed25519 keys or by ZK-ACE proofs.",
+    "Native ACE transfers. Every transaction pays a flat fee of 20,000 base units (0.00002 ACE).",
+    "Receive policy: an account can accept credits from anyone, only from senders it allowed, or from no third party, with a native deposit locked while a restriction is on.",
+    "BFT consensus with one block per slot: slots are 1,000 ms on mainnet and on the testnet. The block number is the slot number. Blocks report soft and hard finality through ace_getFinalityStatus.",
+    "EVM execution on the same accounts and state, reachable through the Ethereum JSON-RPC methods: legacy (EIP-155), EIP-2930 and EIP-1559 transactions, contract calls, receipts, logs, filters and WebSocket subscriptions.",
+    "oUSDC, the ACE representation of USDC on Base, deposited and withdrawn through the ACE cross-chain vault on Base. oUSDC has 6 decimals and is also reachable from the EVM as an ERC-20 contract at its runtime ERC-20 address.",
+    "Phase B withdrawal proofs: Merkle proofs of withdrawals under the withdrawals root that ACE validators certify, which the Base vault verifies before it releases funds.",
+    "Account freeze by the founder account: the founder account can freeze an individual account. A frozen account cannot send tokens (including oUSDC), request cross-chain withdrawals or place orders; it can still receive, and its native ACE balance and transfers are not affected. Freezing and unfreezing are ordinary on-chain transactions recorded in blocks.",
+    "Verifiable credentials: an on-chain registry of trusted credential issuers, which the founder account maintains and any account may apply to join, and of credential attestations that registered issuers sign. Credentials and personal data stay off chain."
+  ],
+  "groups": [
+    {
+      "id": "accounts",
+      "title": "Accounts",
+      "intro": "Account parameters accept a Bech32m address (ace1...) or the 32-byte identity commitment as hex. An account owner can restrict who may credit the account with an OP_RECEIVE_POLICY transaction, signed by the account and submitted through ace_submitSignedPayload: payload 0x68 || sub_op || nonce (8 bytes, little-endian) || arguments, where sub_op 0x01 sets the mode (1 byte: 0 open, 1 allowlist_only, 2 deny_all), 0x02 allows or removes a sender (32-byte account, then 1 byte: 1 allow, 0 remove; at most 1,024 entries) and 0x03 claims the deposit back once unlock_slot has passed. Turning a restriction on locks a native deposit; switching back to open starts its unbonding."
+    },
+    {
+      "id": "chain",
+      "title": "Blocks and chain",
+      "intro": "Slots are 1,000 ms on mainnet and on the testnet (ace_getNetworkStatus reports slot_duration_ms). The block number used by both interfaces is the slot number."
+    },
+    {
+      "id": "transactions",
+      "title": "Transactions",
+      "intro": "Transaction hashes returned by the native methods are the canonical ACE hash: SHA-256 of the serialized transaction, as 64 hex characters without a 0x prefix. A submitted transaction is final once ace_getTransactionReceipt returns a receipt."
+    },
+    {
+      "id": "encrypted",
+      "title": "Encrypted lane",
+      "intro": "The encrypted lane keeps a transaction confidential until its position in the chain is final. The wallet draws a random 32-byte key k, encrypts the inner transaction under a key derived from k, splits k into Shamir shares with threshold t and seals share x to the ML-KEM-768 key of committee member x. The result is an EncryptedEnvelope. Block N includes envelopes without seeing their contents, and their position in the block does not affect execution order. After block N is committed, each validator opens its share, and block N+1 must carry a verdict for every envelope of block N and execute the decrypted transactions before any plaintext transaction, in an order fixed by a seed derived from the keys of the valid envelopes (with three validators, a single validator can choose among a few seeds by voiding some envelopes). The committee is the full validator set ordered by identity commitment, with t = q - f, where q is the consensus quorum and f the number of faulty validators tolerated (t = 3 for 3 validators, t = 2 for 4). Limits: validators holding more than one third of the voting power can decrypt an envelope early; once the order is final, transaction contents become public shortly before execution; the payer, nonce and size bucket of an envelope are public; an envelope signed with an Ed25519 account key is not post-quantum in its authorization, although its confidentiality is; threshold confidentiality is computational, not information-theoretic. A wallet does not trust the RPC for the committee: it starts from a committee checkpoint built into the wallet and checks every committee change with ace_getCommitteeProof. Committee JSON uses camelCase field names and hex without 0x."
+    },
+    {
+      "id": "tokens",
+      "title": "Tokens",
+      "intro": "Token amounts are decimal strings, because they can exceed the range that JSON numbers represent exactly."
+    },
+    {
+      "id": "nft",
+      "title": "Native NFTs",
+      "intro": "Native NFTs are per-item objects in the chain state, executed by the built-in NFT program on the SVM surface (opcode 0x20). A collection is identified by a 32-byte id that the creator chooses, and the account that creates it becomes its authority, the only account that may mint into it. Items are numbered from 0 in mint order; token ids are decimal strings. The ace_buildNft* methods return an unsigned payload_hex: the signing account signs the attestation over it and submits it with ace_submitSignedPayload, which returns the transaction hash. Collection flags (a 16-bit field): 1 transferable, 2 burnable, 4 encrypted payloads allowed, 8 paused. Item flags: 1 soulbound (non-transferable); items in a collection without the transferable flag are always soulbound. Encrypted NFTs carry an acegf-hybrid-kem-v3 envelope (X25519 and ML-KEM-768 wrapping an AES-256-GCM payload) of up to 524,288 bytes (512 KiB) on chain. The minting wallet seals the envelope to the keys of the recipient named at mint, and the chain does not verify this; a later owner who receives the item by transfer cannot decrypt it. Minting an encrypted NFT pays, on top of the flat transaction fee, a storage fee of 1,000 base units (0.000001 ACE) per envelope byte."
+    },
+    {
+      "id": "solana",
+      "title": "Solana-compatible methods",
+      "intro": "A thin subset of Solana-named JSON-RPC methods, enough for a Solana wallet to sign and send native ACE transfers and token transfers with an Ed25519 key. It is not the full Solana JSON-RPC interface and does not give solana-web3.js or Anchor parity. A Solana public key (base58) is mapped to its own ACE account, SHA-256(\"ace-legacy-solana\" || public key); this is a different account from the ace1 identity account of the same wallet. Balances are native ACE in base units (10^-9 ACE), which take the place of lamports. sendTransaction accepts only a transaction with a single SystemProgram transfer, a single SPL Token Transfer or TransferChecked, an associated token account create, or an associated token account create followed by an SPL transfer; legacy and v0 messages without address lookup tables are accepted. The recent blockhash must come from getLatestBlockhash and is valid for 10 slots. For other operations use the native ACE methods and ace_submitSignedPayload."
+    },
+    {
+      "id": "crosschain",
+      "title": "Cross-chain oUSDC (Base)",
+      "intro": "A deposit of USDC into the ACE vault on Base mints oUSDC on ACE once the relayer submits it. A withdrawal is requested with a signed ACE transaction (submitted through ace_submitSignedPayload); it then appears in the pending withdrawal index, and ace_getPhaseBWithdrawalProof returns the proof that the Base vault verifies before it releases USDC. Byte arrays inside withdrawal records are JSON arrays of numbers."
+    },
+    {
+      "id": "vc",
+      "title": "Verifiable credentials",
+      "intro": "ACE keeps an on-chain registry of trusted verifiable-credential issuers, maintained with OP_VC_TRUSTED_ISSUER (opcode 0x61) transactions. The founder account registers and revokes trusted issuers (Ed25519 public keys, each with a slot validity window), approves or rejects issuer applications, publishes the trusted-issuer set root and sets which assets require a credential gate. Any account may apply to become an issuer, and anyone may register a credential attestation that a registered issuer has signed. The registry holds only public keys, slot windows, application status, the applicant's public institution profile and attestation leaves (Poseidon commitments over a policy pseudonym, an attribute gate, a policy epoch and an operation class). Credentials themselves, their claims and any personal data stay off chain and are never carried in a transaction. The methods below read the registry; ace_applyTrustedIssuer submits an application."
+    },
+    {
+      "id": "evm",
+      "title": "Ethereum-compatible methods",
+      "intro": "These methods follow the Ethereum JSON-RPC specification except where a method lists a difference. See also the section Differences from Ethereum."
+    }
+  ],
+  "methods": [
+    {
+      "name": "ace_getBalance",
+      "group": "accounts",
+      "summary": "Returns the native ACE balance of an account in base units (1 ACE = 10^9 base units).",
+      "params": [
+        {
+          "name": "id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1...) or 32-byte identity commitment as hex."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Balance in base units, as a decimal string so that values above 2^53 - 1 are exact."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": "1250000000"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is neither a valid ace1 address nor 32-byte hex."
+        },
+        {
+          "code": -32001,
+          "when": "No account exists for the address."
+        }
+      ]
+    },
+    {
+      "name": "ace_getAccount",
+      "group": "accounts",
+      "summary": "Returns an account's balance, nonces, registered authentication keys and linked addresses.",
+      "params": [
+        {
+          "name": "id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1...) or 32-byte identity commitment as hex."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "id_com (ace1 address), balance (base units, as a decimal string), nonce (confirmed), pending_nonce (next nonce to use, counting transactions in the mempool), has_auth_pubkey, auth_algorithms, auth_pubkeys_hex (same order as auth_algorithms), code_hash (null when the account has no code), storage_root, and the optional fields xid, xaddress and evm_address. Further optional address fields may be present."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": {
+          "id_com": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "balance": "1250000000",
+          "nonce": 4,
+          "pending_nonce": 5,
+          "has_auth_pubkey": true,
+          "auth_algorithms": [
+            "ed25519"
+          ],
+          "auth_pubkeys_hex": [
+            "6fd44fa0d973e5e38456fb2d3de954258ae91425c8b59676691b1f693d7d6747"
+          ],
+          "code_hash": null,
+          "storage_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "evm_address": "19ba68585a0a31a91aa6eca35ebcd507e92b265a"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is neither a valid ace1 address nor 32-byte hex."
+        },
+        {
+          "code": -32001,
+          "when": "No account exists for the address."
+        }
+      ]
+    },
+    {
+      "name": "ace_getReceivePolicy",
+      "group": "accounts",
+      "summary": "Returns an account's inbound policy: who may credit it, the native deposit locked for the policy and when that deposit can be claimed back.",
+      "params": [
+        {
+          "name": "id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1...) or 32-byte identity commitment as hex."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "mode: open (anyone may credit the account), allowlist_only (only senders the owner allowed) or deny_all (no third party). stake: native deposit locked for the policy, in base units, as a decimal string. unlock_slot: slot from which the deposit can be claimed after switching back to open; 0 when no unbonding is in progress. An account without a policy reports open with stake 0. The allowlist itself is stored by hash and cannot be listed; use ace_isSenderAllowed."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": {
+          "mode": "allowlist_only",
+          "stake": "100000000000",
+          "unlock_slot": 0
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is neither a valid ace1 address nor 32-byte hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_isSenderAllowed",
+      "group": "accounts",
+      "summary": "Returns whether a sender may credit an account now, by the same rule that execution applies to native transfers, tokens and NFTs. A credit from an account to itself is always allowed.",
+      "params": [
+        {
+          "name": "owner_id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "The receiving account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "sender_id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "The sending account (ace1... or 32-byte hex)."
+        }
+      ],
+      "result": {
+        "type": "boolean",
+        "description": "true when a credit from the sender would be accepted."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+        ],
+        "result": false
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "An address is neither a valid ace1 address nor 32-byte hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_resolveAddress",
+      "group": "accounts",
+      "summary": "Finds the ACE account linked to an address of another type and returns it in the ace_getAccount format.",
+      "params": [
+        {
+          "name": "address_type",
+          "type": "string",
+          "required": true,
+          "description": "\"evm\" (20-byte EVM address), \"xid\" (32-byte ACE-GF wallet fingerprint) or \"xaddress\" (32-byte post-quantum address fingerprint)."
+        },
+        {
+          "name": "address_hex",
+          "type": "string",
+          "required": true,
+          "description": "The address bytes as hex, with or without 0x."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "The account, in the same format as ace_getAccount."
+      },
+      "example": {
+        "params": [
+          "evm",
+          "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a"
+        ],
+        "result": {
+          "id_com": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "balance": "1250000000",
+          "nonce": 4,
+          "pending_nonce": 4,
+          "has_auth_pubkey": true,
+          "auth_algorithms": [
+            "ed25519"
+          ],
+          "auth_pubkeys_hex": [
+            "6fd44fa0d973e5e38456fb2d3de954258ae91425c8b59676691b1f693d7d6747"
+          ],
+          "code_hash": null,
+          "storage_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "evm_address": "19ba68585a0a31a91aa6eca35ebcd507e92b265a"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is not hex, has the wrong length for its type, or the type is unknown."
+        },
+        {
+          "code": -32001,
+          "when": "No account is linked to the address."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTransactionsByAccount",
+      "group": "accounts",
+      "summary": "Returns the most recent receipts of transactions that involve an account, newest first.",
+      "params": [
+        {
+          "name": "idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1...) or 32-byte identity commitment as hex."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of receipts. Default 50, maximum 100."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Receipts in the ace_getTransactionReceipt format. An unknown account returns an empty array."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          1
+        ],
+        "result": [
+          {
+            "transaction_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+            "block_slot": 13037,
+            "block_hash": "d6d9b566fa2f8aecbf5c8666d95e93fe14a7b4e87dfe4885b2cbd7e33e1bab9f",
+            "transaction_index": 0,
+            "from": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+            "status": true,
+            "error": null,
+            "state_changes": [
+              {
+                "type": "Fee",
+                "data": {
+                  "amount": 20000
+                }
+              },
+              {
+                "type": "NonceIncrement",
+                "data": {
+                  "account": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+                  "new_nonce": 5
+                }
+              }
+            ],
+            "gas_used": null
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getSlot",
+      "group": "chain",
+      "summary": "Returns the current consensus slot. The latest stored block can be one or more slots behind it.",
+      "params": [],
+      "result": {
+        "type": "integer",
+        "description": "Current slot number."
+      },
+      "example": {
+        "params": [],
+        "result": 13042
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getBlock",
+      "group": "chain",
+      "summary": "Returns the block header of a slot.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot (block number)."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "slot, hash, parent_hash, state_root, tx_merkle_root, attest_merkle_root, poh_hash, leader_idcom (ace1 address of the proposer), timestamp (Unix milliseconds), tx_count, round (the consensus round that committed the block), next_committee_root (the encrypted-lane committee root for the next block) and mev_ace_material_hash. Hashes are hex without 0x. null when no block is stored for the slot."
+      },
+      "example": {
+        "params": [
+          13037
+        ],
+        "result": {
+          "slot": 13037,
+          "parent_hash": "edcdddf750950f7e324bf61822568ebf030f72226df664539907a2cf929d9b21",
+          "state_root": "cf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "tx_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "attest_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "poh_hash": "8f693cf381f8be292757104e7a3a02299b22e89873648ed13f9017fad81d7d14",
+          "leader_idcom": "ace1qqvm56zctg9rr2g65mk2xh4u65r7j2extg5eem5yw432ynakw53vzj3vksy",
+          "timestamp": 1795147103411,
+          "tx_count": 0,
+          "mev_ace_material_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "hash": "d6d9b566fa2f8aecbf5c8666d95e93fe14a7b4e87dfe4885b2cbd7e33e1bab9f"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getBlockByHash",
+      "group": "chain",
+      "summary": "Returns a block header by its hash.",
+      "params": [
+        {
+          "name": "hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte block hash as hex."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "The block header in the ace_getBlock format, or null when the hash is unknown."
+      },
+      "example": {
+        "params": [
+          "d6d9b566fa2f8aecbf5c8666d95e93fe14a7b4e87dfe4885b2cbd7e33e1bab9f"
+        ],
+        "result": {
+          "slot": 13037,
+          "parent_hash": "edcdddf750950f7e324bf61822568ebf030f72226df664539907a2cf929d9b21",
+          "state_root": "cf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "tx_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "attest_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+          "poh_hash": "8f693cf381f8be292757104e7a3a02299b22e89873648ed13f9017fad81d7d14",
+          "leader_idcom": "ace1qqvm56zctg9rr2g65mk2xh4u65r7j2extg5eem5yw432ynakw53vzj3vksy",
+          "timestamp": 1795147103411,
+          "tx_count": 0,
+          "mev_ace_material_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "hash": "d6d9b566fa2f8aecbf5c8666d95e93fe14a7b4e87dfe4885b2cbd7e33e1bab9f"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not hex or not 32 bytes."
+        }
+      ]
+    },
+    {
+      "name": "ace_getRecentBlocks",
+      "group": "chain",
+      "summary": "Returns the most recent block headers, newest first.",
+      "params": [
+        {
+          "name": "count",
+          "type": "integer",
+          "required": true,
+          "description": "Number of blocks, at most 50."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Block headers in the ace_getBlock format. The array is empty when the node is busy committing a block; retry in that case."
+      },
+      "example": {
+        "params": [
+          1
+        ],
+        "result": [
+          {
+            "slot": 12781,
+            "parent_hash": "f619c2cf44d6ee8a0a571f913228a1f3ed11de09be3e8560ff93eb3725024da6",
+            "state_root": "cf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+            "tx_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+            "attest_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+            "poh_hash": "44226204c040e34468b4c37eedeb1b6e619a1905a0f08ca6aaebcaf5a00debd7",
+            "leader_idcom": "ace1qqvm56zctg9rr2g65mk2xh4u65r7j2extg5eem5yw432ynakw53vzj3vksy",
+            "timestamp": 1795146975410,
+            "tx_count": 0,
+            "mev_ace_material_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "hash": "6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f"
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getBlockTransactions",
+      "group": "chain",
+      "summary": "Returns summaries of the transactions in a block.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot (block number)."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "One entry per transaction of the block itself: index, tx_hash, sender_idcom (ace1 address), payload_size, chain_id, domain_slot, wire_size, opcode, vm_type, op_name, sig_algorithm, sig_size and credential_hex. index is the receipt position: a block first executes the decrypted inner transactions of its parent's encrypted-lane envelopes, so its own transactions are numbered after them."
+      },
+      "example": {
+        "params": [
+          13050
+        ],
+        "result": [
+          {
+            "index": 0,
+            "tx_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+            "sender_idcom": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+            "payload_size": 81,
+            "chain_id": 122776,
+            "domain_slot": 13048,
+            "wire_size": 290,
+            "opcode": 1,
+            "vm_type": "Native",
+            "op_name": "Transfer",
+            "sig_algorithm": "Ed25519",
+            "sig_size": 64,
+            "credential_hex": "01407a3c..."
+          }
+        ]
+      },
+      "errors": [
+        {
+          "code": -32001,
+          "when": "No block is stored for the slot."
+        }
+      ]
+    },
+    {
+      "name": "ace_getStateRoot",
+      "group": "chain",
+      "summary": "Returns the current state root.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "32-byte state root as hex without 0x."
+      },
+      "example": {
+        "params": [],
+        "result": "cf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca"
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getFinalityStatus",
+      "group": "chain",
+      "summary": "Returns the finality state of a slot.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot (block number)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "slot and state. state is Pending (proposed, not yet confirmed by two thirds of the voting power), Soft (confirmed by BFT votes), BackupWait, Hard (proof verified), RolledBack, or unknown when the node has no record for the slot."
+      },
+      "example": {
+        "params": [
+          13037
+        ],
+        "result": {
+          "slot": 13037,
+          "state": "Hard"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getNetworkStatus",
+      "group": "chain",
+      "summary": "Returns a summary of the node's view of the network.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "current_slot, latest_block_slot, genesis_time_ms, state_root, block_count, peer_count and slot_duration_ms."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "current_slot": 13042,
+          "latest_block_slot": 13041,
+          "genesis_time_ms": 1795140442000,
+          "state_root": "cf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "block_count": 13042,
+          "peer_count": 4,
+          "slot_duration_ms": 1000
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getNativeToken",
+      "group": "chain",
+      "summary": "Returns the symbol and decimals of the native coin.",
+      "params": [],
+      "result": {
+        "type": "object | null",
+        "description": "symbol and decimals."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "symbol": "ACE",
+          "decimals": 9
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_getMempoolInfo",
+      "group": "chain",
+      "summary": "Returns the number of transactions waiting in this node's mempool and the envelopes waiting in its encrypted mempool.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "pending_count and ready_count for plaintext transactions; envelope_count and envelope_bytes (sum of encoded sizes) for the encrypted mempool."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "pending_count": 0,
+          "ready_count": 0,
+          "envelope_count": 0,
+          "envelope_bytes": 0
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_sendTransaction",
+      "group": "transactions",
+      "summary": "Submits a signed ACE transaction in its serialized wire format.",
+      "params": [
+        {
+          "name": "tx_hex",
+          "type": "string",
+          "required": true,
+          "description": "Serialized ACE transaction as hex, at most 1 MiB decoded."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Canonical transaction hash (hex without 0x)."
+      },
+      "example": {
+        "params": [
+          "0a01..."
+        ],
+        "result": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hex is malformed, the transaction does not decode or exceeds the size limit, or the mempool refuses it (stale nonce, nonce gap, duplicate)."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        },
+        {
+          "code": -32603,
+          "when": "The mempool rejects the transaction for another reason."
+        }
+      ]
+    },
+    {
+      "name": "ace_sendRawTransaction",
+      "group": "transactions",
+      "summary": "Submits a signed EVM transaction (EIP-155 legacy, EIP-2930 or EIP-1559) and returns its ACE transaction hash.",
+      "params": [
+        {
+          "name": "raw_hex",
+          "type": "string",
+          "required": true,
+          "description": "Signed raw transaction as hex. Its chain id must be 122776."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Canonical ACE transaction hash (hex without 0x). eth_sendRawTransaction accepts the same input and returns the Ethereum transaction hash instead."
+      },
+      "example": {
+        "params": [
+          "0x02f8..."
+        ],
+        "result": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The input does not decode, its chain id is not 122776, the signature is invalid, the type is 3 (blob) or 4 (EIP-7702), or the mempool refuses it."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        }
+      ]
+    },
+    {
+      "name": "ace_submitSignedTransfer",
+      "group": "transactions",
+      "summary": "Submits a native ACE transfer whose payload and signature were produced by the client.",
+      "params": [
+        {
+          "name": "sender_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Sender account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "payload_hex",
+          "type": "string",
+          "required": true,
+          "description": "OP_TRANSFER payload as hex, including the sender's next nonce."
+        },
+        {
+          "name": "credential_hex",
+          "type": "string",
+          "required": true,
+          "description": "Signature over the ACE attestation of SHA-256(payload), the sender, the domain and the context tag: TaggedSignature wire bytes, or raw bytes of 64 (Ed25519) or 2420 (ML-DSA-44) bytes."
+        },
+        {
+          "name": "pubkey_hex",
+          "type": "string",
+          "required": true,
+          "description": "The sender's public key: TaggedPubkey wire bytes or raw key bytes. It must be a key registered on the account."
+        },
+        {
+          "name": "domain_chain_id",
+          "type": "integer",
+          "required": true,
+          "description": "122776."
+        },
+        {
+          "name": "domain_slot",
+          "type": "integer",
+          "required": true,
+          "description": "A recent slot (ace_getSlot) that the signature binds to."
+        },
+        {
+          "name": "context_tag_hex",
+          "type": "string",
+          "required": false,
+          "description": "16-byte context tag as hex. Defaults to 16 zero bytes."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Canonical transaction hash (hex without 0x)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "01...",
+          "7a3c...",
+          "6fd44fa0d973e5e38456fb2d3de954258ae91425c8b59676691b1f693d7d6747",
+          122776,
+          13048,
+          null
+        ],
+        "result": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A hex field is malformed, a key or signature has an unsupported length, the context tag is not 16 bytes, the signature does not verify, or the mempool refuses the transaction."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        },
+        {
+          "code": -32603,
+          "when": "The key cannot authorize this operation for the account."
+        }
+      ]
+    },
+    {
+      "name": "ace_submitSignedPayload",
+      "group": "transactions",
+      "summary": "Submits any signed ACE operation (native or EVM opcode) whose payload and signature were produced by the client. Used for operations such as oUSDC withdrawals.",
+      "params": [
+        {
+          "name": "sender_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Sender account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "payload_hex",
+          "type": "string",
+          "required": true,
+          "description": "Operation payload as hex (opcode byte followed by its encoding)."
+        },
+        {
+          "name": "credential_hex",
+          "type": "string",
+          "required": true,
+          "description": "Signature over the ACE attestation of SHA-256(payload), the sender, the domain and the context tag, as for ace_submitSignedTransfer."
+        },
+        {
+          "name": "pubkey_hex",
+          "type": "string",
+          "required": true,
+          "description": "The sender's public key, as for ace_submitSignedTransfer."
+        },
+        {
+          "name": "domain_chain_id",
+          "type": "integer",
+          "required": true,
+          "description": "122776."
+        },
+        {
+          "name": "domain_slot",
+          "type": "integer",
+          "required": true,
+          "description": "A recent slot that the signature binds to."
+        },
+        {
+          "name": "context_tag_hex",
+          "type": "string",
+          "required": false,
+          "description": "16-byte context tag as hex. Defaults to 16 zero bytes."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Canonical transaction hash (hex without 0x)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "13...",
+          "7a3c...",
+          "6fd44fa0d973e5e38456fb2d3de954258ae91425c8b59676691b1f693d7d6747",
+          122776,
+          13048,
+          null
+        ],
+        "result": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A hex field is malformed, a key or signature has an unsupported length, the context tag is not 16 bytes, the signature does not verify, or the mempool refuses the transaction."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        },
+        {
+          "code": -32603,
+          "when": "The key cannot authorize this operation for the account."
+        }
+      ]
+    },
+    {
+      "name": "ace_submitZkTransfer",
+      "group": "transactions",
+      "summary": "Submits a transaction authorized by a ZK-ACE proof (a Circle STARK proof of knowledge of the secret behind the identity commitment) instead of a signature. Used for transfers and for installing the first key on a funded account.",
+      "params": [
+        {
+          "name": "idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Sender identity commitment (32 bytes, hex or ace1)."
+        },
+        {
+          "name": "payload_hex",
+          "type": "string",
+          "required": true,
+          "description": "Transaction payload as hex."
+        },
+        {
+          "name": "proof_hex",
+          "type": "string",
+          "required": true,
+          "description": "Circle STARK proof bytes as hex."
+        },
+        {
+          "name": "target_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte derivation-target hash as hex."
+        },
+        {
+          "name": "rp_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte replay-prevention commitment as hex."
+        },
+        {
+          "name": "nonce",
+          "type": "integer",
+          "required": true,
+          "description": "Nonce that rp_com commits to."
+        },
+        {
+          "name": "domain_chain_id",
+          "type": "integer",
+          "required": true,
+          "description": "122776."
+        },
+        {
+          "name": "domain_slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot the proof binds to."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Canonical transaction hash (hex without 0x)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "01...",
+          "a1b2...",
+          "3c4d...",
+          "5e6f...",
+          5,
+          122776,
+          13048
+        ],
+        "result": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A field is malformed, the proof does not verify, or the mempool refuses the transaction."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        }
+      ]
+    },
+    {
+      "name": "ace_submitZkBatch",
+      "group": "transactions",
+      "summary": "Submits several ZK-ACE transfers authorized by one batch proof.",
+      "params": [
+        {
+          "name": "proof_hex",
+          "type": "string",
+          "required": true,
+          "description": "Batch Circle STARK proof (ACBP) covering the public inputs of every transfer."
+        },
+        {
+          "name": "transfers",
+          "type": "array",
+          "required": true,
+          "description": "Objects with idcom_hex, payload_hex, target_hex, rp_com_hex, nonce, domain_chain_id and domain_slot, as in ace_submitZkTransfer."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Canonical transaction hashes, one per transfer, in order."
+      },
+      "example": {
+        "params": [
+          "a1b2...",
+          [
+            {
+              "idcom_hex": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+              "payload_hex": "01...",
+              "target_hex": "3c4d...",
+              "rp_com_hex": "5e6f...",
+              "nonce": 5,
+              "domain_chain_id": 122776,
+              "domain_slot": 13048
+            }
+          ]
+        ],
+        "result": [
+          "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+        ]
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The batch is empty or malformed, the proof does not cover a transfer, or the mempool refuses a transfer."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTransactionByHash",
+      "group": "transactions",
+      "summary": "Returns a transaction included in a block, with its location.",
+      "params": [
+        {
+          "name": "tx_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "Canonical transaction hash, or the env_hash of an encrypted-lane envelope whose inner transaction was executed (64 hex characters)."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "block_slot, block_hash, transaction_index, transaction_hash and transaction (in the ace_getBlockTransactions format). A decrypted inner transaction of an encrypted-lane envelope is found under its env_hash; its sig_algorithm is none, sig_size 0, credential_hex empty and domain_slot 0. null when the transaction is not in a block."
+      },
+      "example": {
+        "params": [
+          "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+        ],
+        "result": {
+          "block_slot": 13050,
+          "block_hash": "9e1c2d3b4a5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "transaction_index": 0,
+          "transaction_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+          "transaction": {
+            "index": 0,
+            "tx_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+            "sender_idcom": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+            "payload_size": 81,
+            "chain_id": 122776,
+            "domain_slot": 13048,
+            "wire_size": 290,
+            "opcode": 1,
+            "vm_type": "Native",
+            "op_name": "Transfer",
+            "sig_algorithm": "Ed25519",
+            "sig_size": 64,
+            "credential_hex": "01407a3c..."
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTransactionReceipt",
+      "group": "transactions",
+      "summary": "Returns the receipt of a transaction included in a block.",
+      "params": [
+        {
+          "name": "tx_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "Canonical transaction hash (64 hex characters)."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "transaction_hash, external_transaction_hash (for EVM transactions, the Ethereum hash), block_slot, block_hash, transaction_index, from (ace1 address), status (true on success), error (failure reason or null), state_changes (typed entries such as BalanceChange, NonceIncrement, Fee, StorageChange, CodeDeployed), gas_used (EVM only), contract_address and evm_logs. null when the transaction is not in a block. The receipt of a decrypted inner transaction (hash env_hash) also has encrypted_inner: payload (hex), nonce (the envelope nonce) and evm_from (the payer's EVM address); its transaction_index counts the block's decrypted inner transactions first."
+      },
+      "example": {
+        "params": [
+          "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e"
+        ],
+        "result": {
+          "transaction_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+          "block_slot": 13050,
+          "block_hash": "9e1c2d3b4a5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "transaction_index": 0,
+          "from": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "status": true,
+          "error": null,
+          "state_changes": [
+            {
+              "type": "Fee",
+              "data": {
+                "amount": 20000
+              }
+            },
+            {
+              "type": "BalanceChange",
+              "data": {
+                "account": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+                "old": 1250020000,
+                "new": 1150000000
+              }
+            },
+            {
+              "type": "NonceIncrement",
+              "data": {
+                "account": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+                "new_nonce": 5
+              }
+            }
+          ],
+          "gas_used": null
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getEncryptionCommittee",
+      "group": "encrypted",
+      "summary": "Returns the encrypted-lane committee for the next block: the committee whose root is the latest block's nextCommitteeRoot.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "genesisHash, chainId, n, t, committeeRoot and members in position order, each with x (its Shamir x-coordinate, 1..n), idCom, signingPubkey (1,312-byte ML-DSA-44 consensus key), ek (1,184-byte ML-KEM-768 encapsulation key) and keyPeriod (the period the key was registered for). committeeRoot = SHA-256 over the tagged encoding of genesisHash, chainId, n, t and the members. The wallet encrypts to this committee only after checking its committeeRoot against ace_getCommitteeProof."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "genesisHash": "6e2f0b1c8d4a3e5f7091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
+          "chainId": 122776,
+          "n": 3,
+          "t": 3,
+          "committeeRoot": "b84d1e0f2a3c5b6d7e8f9011a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5",
+          "members": [
+            {
+              "x": 1,
+              "idCom": "1f0e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0",
+              "signingPubkey": "3d90...",
+              "ek": "7a1c...",
+              "keyPeriod": 0
+            },
+            {
+              "x": 2,
+              "idCom": "5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff01f0e2d3c4b",
+              "signingPubkey": "3d90...",
+              "ek": "7a1c...",
+              "keyPeriod": 0
+            },
+            {
+              "x": 3,
+              "idCom": "c3d2e1f00112233445566778899aabbccddeeff01f0e2d3c4b5a69788796a5b4",
+              "signingPubkey": "3d90...",
+              "ek": "7a1c...",
+              "keyPeriod": 0
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32001,
+          "when": "The node holds no block."
+        },
+        {
+          "code": -32603,
+          "when": "The node does not serve the encrypted lane or does not know the committee."
+        }
+      ]
+    },
+    {
+      "name": "ace_getCommitteeProof",
+      "group": "encrypted",
+      "summary": "Returns the evidence a wallet needs to move from a known committee to the current one: every block from from_height on that changes the committee root, with its parent header, its commit certificate and the new committee, then a certified chain head.",
+      "params": [
+        {
+          "name": "from_height",
+          "type": "integer",
+          "required": true,
+          "description": "Height (slot) of the wallet's committee checkpoint. Changes at this height and above are included."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "fromHeight; changes, in height order, each with parent and header (slot, parentHash, stateRoot, txMerkleRoot, attestMerkleRoot, pohHash, leaderIdcom, timestamp, txCount, round, nextCommitteeRoot, mevAceMaterialHash and hash: every field of BlockHeader::hash, so the wallet recomputes hash itself.), certificate (height, round, blockHash, chainId and precommits, each with height, round, blockHash, chainId, voter, algorithm and signature) and committee (as returned by ace_getEncryptionCommittee); head, the latest stored block that has a commit certificate and does not itself change the committee, with its parent and certificate; and nextFromHeight. A response carries at most 16 changes: when there are more, head is null and the wallet continues from nextFromHeight with the committee of the last change. The wallet checks, for each change, that the parent header hashes to header.parentHash, that the parent's nextCommitteeRoot is the committee root it already holds, that precommits from more than two thirds of that committee verify under their ML-DSA-44 keys, and that the new committee's root equals header.nextCommitteeRoot; then that the head and its parent both carry the resulting root and that the head is recent."
+      },
+      "example": {
+        "params": [
+          1200000
+        ],
+        "result": {
+          "fromHeight": 1200000,
+          "changes": [],
+          "head": {
+            "parent": {
+              "slot": 1286401,
+              "parentHash": "\u2026",
+              "nextCommitteeRoot": "b84d\u2026",
+              "hash": "0c3a\u2026"
+            },
+            "header": {
+              "slot": 1286402,
+              "parentHash": "0c3a\u2026",
+              "nextCommitteeRoot": "b84d\u2026",
+              "hash": "77e1\u2026"
+            },
+            "certificate": {
+              "height": 1286402,
+              "round": 0,
+              "blockHash": "77e1\u2026",
+              "chainId": 122776,
+              "precommits": [
+                {
+                  "height": 1286402,
+                  "round": 0,
+                  "blockHash": "77e1\u2026",
+                  "chainId": 122776,
+                  "voter": "1f0e\u2026",
+                  "algorithm": "ml-dsa-44",
+                  "signature": "9b02\u2026"
+                }
+              ]
+            }
+          },
+          "nextFromHeight": null
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "from_height is above the latest block."
+        },
+        {
+          "code": -32603,
+          "when": "The node does not serve the encrypted lane, does not hold a block, parent or commit certificate the proof needs, or found no recent certified block with an unchanged committee."
+        }
+      ]
+    },
+    {
+      "name": "ace_sendEncryptedTransaction",
+      "group": "encrypted",
+      "summary": "Submits an EncryptedEnvelope to the encrypted mempool.",
+      "params": [
+        {
+          "name": "envelope_hex",
+          "type": "string",
+          "required": true,
+          "description": "Canonical EncryptedEnvelope encoding as hex: header (chainId u32, committeeRoot, payer, nonce u64, sizeBucket u8; integers big-endian), u32 n, n entries of 1,152 bytes (ML-KEM-768 ciphertext, wrapped share, share commitment), u32 body length, body, then the payer's credential: u8 algorithm (0 Ed25519, 2 ML-DSA-44), u32 length and the signature. Size buckets are 512 B, 2 KiB, 8 KiB, 32 KiB and 128 KiB of padded plaintext."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "env_hash of the envelope (hex without 0x), the key for ace_getEncryptedTxStatus."
+      },
+      "example": {
+        "params": [
+          "8f3a..."
+        ],
+        "result": "4e8a1f0c2b3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hex is malformed, the envelope does not decode, or the node refuses it (committee root, size bucket, entry count, signature, nonce or balance)."
+        },
+        {
+          "code": -32005,
+          "when": "The encrypted mempool is full, or the payer already has the maximum number of pending envelopes."
+        },
+        {
+          "code": -32603,
+          "when": "The node does not serve the encrypted lane."
+        }
+      ]
+    },
+    {
+      "name": "ace_getEncryptedTxStatus",
+      "group": "encrypted",
+      "summary": "Returns where an envelope is in its lifecycle: pending in the encrypted mempool, included in a block, or resolved by the next block's verdict.",
+      "params": [
+        {
+          "name": "env_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "env_hash returned by ace_sendEncryptedTransaction (64 hex characters)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "status: unknown, pending, included (with includedHeight) or resolved (with includedHeight, resolvedHeight and verdict: valid, invalid or undecryptable; for a valid verdict, success tells whether the inner transaction executed successfully). The inclusion fee is charged at inclusion whatever the verdict."
+      },
+      "example": {
+        "params": [
+          "4e8a1f0c2b3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7"
+        ],
+        "result": {
+          "status": "resolved",
+          "includedHeight": 1286402,
+          "resolvedHeight": 1286403,
+          "verdict": "valid",
+          "success": true
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        },
+        {
+          "code": -32603,
+          "when": "The node does not serve the encrypted lane."
+        }
+      ]
+    },
+    {
+      "name": "ace_getEncryptedLaneParams",
+      "group": "encrypted",
+      "summary": "Returns the encrypted lane's genesis size buckets (the padded plaintext length of each bucket and the gas limit of an inner transaction in it) and the terms of the inclusion fee.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "sizeBuckets: one entry per bucket in size_bucket order, with bytes (padded plaintext length) and gasLimit (gas limit of the inner transaction; the inclusion fee prepays it). txFee, encryptedByteFee and evmGasPrice (base units) give the inclusion fee of an envelope: txFee + encryptedByteFee × encoded envelope bytes + gasLimit of its bucket × evmGasPrice, charged once when the envelope is included and not refunded. Wallets record these values in their built-in checkpoint."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "sizeBuckets": [
+            {
+              "bytes": 512,
+              "gasLimit": 200000
+            },
+            {
+              "bytes": 2048,
+              "gasLimit": 1000000
+            }
+          ],
+          "txFee": 20000,
+          "encryptedByteFee": 1,
+          "evmGasPrice": 1
+        }
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The node does not serve the encrypted lane."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTokenBalance",
+      "group": "tokens",
+      "summary": "Returns an account's balance of a token, such as oUSDC, in the token's base units.",
+      "params": [
+        {
+          "name": "id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "mint_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte token mint id as hex (see ace_getCanonicalAsset)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Balance as a decimal string."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "b18e94d00ec5c9c21aff8e5a1ba3a1b2251511d20a8fc63f9c5c43989152ee01"
+        ],
+        "result": "25000000"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The account or mint is malformed, or the mint does not exist."
+        }
+      ]
+    },
+    {
+      "name": "ace_getOwnedTokens",
+      "group": "tokens",
+      "summary": "Lists the tokens an account holds with a positive balance.",
+      "params": [
+        {
+          "name": "id_com_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account address (ace1... or 32-byte hex)."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Entries with mint_hex, symbol, display_symbol, decimals and balance (decimal string)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": [
+          {
+            "mint_hex": "b18e94d00ec5c9c21aff8e5a1ba3a1b2251511d20a8fc63f9c5c43989152ee01",
+            "symbol": "oUSDC",
+            "display_symbol": "USDC",
+            "decimals": 6,
+            "balance": "25000000"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The account is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTokenMint",
+      "group": "tokens",
+      "summary": "Returns a token's metadata by mint id or by its runtime ERC-20 address.",
+      "params": [
+        {
+          "name": "mint_or_evm_address_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte mint id or 20-byte runtime ERC-20 address, as hex."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "mint_id_hex, evm_contract_address (the address EVM contracts and wallets use for the token), decimals, supply (decimal string), authority, renounced, metadata (symbol, name, uri, update_authority, immutable, verified, or null) and verified. null when no such token exists."
+      },
+      "example": {
+        "params": [
+          "b18e94d00ec5c9c21aff8e5a1ba3a1b2251511d20a8fc63f9c5c43989152ee01"
+        ],
+        "result": {
+          "authority": "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          "decimals": 6,
+          "evm_contract_address": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc",
+          "metadata": null,
+          "mint_id_hex": "b18e94d00ec5c9c21aff8e5a1ba3a1b2251511d20a8fc63f9c5c43989152ee01",
+          "renounced": false,
+          "supply": "0",
+          "verified": false
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The input is neither 32 nor 20 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getCanonicalAsset",
+      "group": "tokens",
+      "summary": "Resolves a ticker to the mint id of its canonical ACE token. On mainnet, use USDC or oUSDC.",
+      "params": [
+        {
+          "name": "symbol",
+          "type": "string",
+          "required": true,
+          "description": "Ticker, case-insensitive: the external symbol (USDC) or the ACE symbol (oUSDC)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "mint_hex, symbol, display_symbol and decimals."
+      },
+      "example": {
+        "params": [
+          "USDC"
+        ],
+        "result": {
+          "mint_hex": "b18e94d00ec5c9c21aff8e5a1ba3a1b2251511d20a8fc63f9c5c43989152ee01",
+          "symbol": "oUSDC",
+          "display_symbol": "USDC",
+          "decimals": 6
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The ticker is unknown or is a mint id instead of a ticker."
+        }
+      ]
+    },
+    {
+      "name": "ace_getExternalChain",
+      "group": "crosschain",
+      "summary": "Returns the registry record of an external chain, including whether deposits and withdrawals are paused.",
+      "params": [
+        {
+          "name": "name_or_id",
+          "type": "string",
+          "required": true,
+          "description": "Chain name (base) or numeric registry id."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "id, name, family, address_len, asset_kinds, phase_b (proof parameters), deposit_paused, withdraw_paused, registered_slot and builtin. null when the chain is not registered."
+      },
+      "example": {
+        "params": [
+          "base"
+        ],
+        "result": {
+          "id": 6,
+          "name": "base",
+          "family": "Evm20",
+          "address_len": 20,
+          "asset_kinds": [
+            {
+              "kind": 0,
+              "label": "native",
+              "id_len": 0,
+              "native_decimals": 18,
+              "legacy": true
+            },
+            {
+              "kind": 1,
+              "label": "erc20",
+              "id_len": 20,
+              "native_decimals": null,
+              "legacy": false
+            }
+          ],
+          "phase_b": {
+            "leaf_scheme": 1,
+            "statement_domain": [
+              146,
+              104,
+              213,
+              115,
+              248,
+              243,
+              171,
+              84,
+              152,
+              71,
+              93,
+              31,
+              217,
+              11,
+              235,
+              140,
+              79,
+              46,
+              103,
+              81,
+              196,
+              95,
+              46,
+              110,
+              247,
+              204,
+              193,
+              239,
+              131,
+              20,
+              167,
+              211
+            ],
+            "sig_scheme": 0,
+            "tx_hash_scheme": 1,
+            "deposit_tree": true
+          },
+          "deposit_paused": false,
+          "withdraw_paused": false,
+          "registered_slot": 0,
+          "builtin": true
+        }
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The chain registry cannot be read."
+        }
+      ]
+    },
+    {
+      "name": "ace_getBridgeReserves",
+      "group": "crosschain",
+      "summary": "Returns the reserve accounting for the given external assets: each mapped asset's deposits, withdrawals and available reserve, and the supply and backing of the ACE asset they map to. Use it to check that oUSDC in circulation is backed by USDC held in the Base vault.",
+      "params": [
+        {
+          "name": "external_assets",
+          "type": "array",
+          "required": true,
+          "description": "Up to 64 external assets. USDC on Base is {\"Registered\":{\"chain\":6,\"kind\":1,\"id\":[...]}}, where id is the 20-byte token contract address as an array of numbers. Unmapped assets are skipped."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "positions: one entry per mapped asset with external_asset, canonical_asset (hex), total_deposited, total_withdrawn, pending_withdrawal, available and last_updated_slot. canonical: one entry per ACE asset with canonical_asset, total_minted, total_burned, active_supply, safety_buffer, backing_total, pending_withdrawal and headroom. headroom = backing_total - (active_supply + pending_withdrawal + safety_buffer); a negative value means the reserve does not cover the liability. Amounts are in the asset's smallest unit (for oUSDC, 10^-6 USDC)."
+      },
+      "example": {
+        "params": [
+          [
+            {
+              "Registered": {
+                "chain": 6,
+                "kind": 1,
+                "id": [
+                  131,
+                  53,
+                  137,
+                  252,
+                  214,
+                  237,
+                  182,
+                  224,
+                  143,
+                  76,
+                  124,
+                  50,
+                  212,
+                  247,
+                  27,
+                  84,
+                  189,
+                  160,
+                  41,
+                  19
+                ]
+              }
+            }
+          ]
+        ],
+        "result": {
+          "positions": [
+            {
+              "external_asset": {
+                "Registered": {
+                  "chain": 6,
+                  "kind": 1,
+                  "id": [
+                    131,
+                    53,
+                    137,
+                    252,
+                    214,
+                    237,
+                    182,
+                    224,
+                    143,
+                    76,
+                    124,
+                    50,
+                    212,
+                    247,
+                    27,
+                    84,
+                    189,
+                    160,
+                    41,
+                    19
+                  ]
+                }
+              },
+              "canonical_asset": "5f1c\u2026",
+              "total_deposited": 2500000000,
+              "total_withdrawn": 400000000,
+              "pending_withdrawal": 100000000,
+              "available": 2000000000,
+              "last_updated_slot": 151200
+            }
+          ],
+          "canonical": [
+            {
+              "canonical_asset": "5f1c\u2026",
+              "total_minted": 2500000000,
+              "total_burned": 500000000,
+              "active_supply": 2000000000,
+              "safety_buffer": 0,
+              "backing_total": 2100000000,
+              "pending_withdrawal": 100000000,
+              "headroom": 0
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "More than 64 assets are requested, or an asset is malformed."
+        },
+        {
+          "code": -32603,
+          "when": "The reserve records cannot be read."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPendingWithdrawals",
+      "group": "crosschain",
+      "summary": "Returns withdrawal records requested since a slot.",
+      "params": [
+        {
+          "name": "since_slot",
+          "type": "integer",
+          "required": true,
+          "description": "First slot to include."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Withdrawal records: withdrawal_id, intent_id (the 32-byte intent the withdrawal transaction carried), asset (for Base USDC, {\"Registered\": {\"chain\": 6, \"kind\": 1, \"id\": [20-byte token address]}}), amount (in the external token's base units), sender (32-byte ACE account), external_dest (20-byte recipient on Base), requested_at (slot) and completed."
+      },
+      "example": {
+        "params": [
+          13000
+        ],
+        "result": [
+          {
+            "withdrawal_id": 7,
+            "intent_id": [
+              17,
+              34,
+              51,
+              68,
+              85,
+              102,
+              119,
+              136,
+              153,
+              0,
+              17,
+              34,
+              51,
+              68,
+              85,
+              102,
+              119,
+              136,
+              153,
+              0,
+              17,
+              34,
+              51,
+              68,
+              85,
+              102,
+              119,
+              136,
+              153,
+              0,
+              17,
+              34
+            ],
+            "asset": {
+              "Registered": {
+                "chain": 6,
+                "kind": 1,
+                "id": [
+                  131,
+                  53,
+                  137,
+                  252,
+                  214,
+                  237,
+                  182,
+                  224,
+                  143,
+                  76,
+                  124,
+                  50,
+                  212,
+                  247,
+                  27,
+                  84,
+                  189,
+                  160,
+                  41,
+                  19
+                ]
+              }
+            },
+            "amount": 25000000,
+            "sender": [
+              208,
+              112,
+              37,
+              161,
+              178,
+              195,
+              212,
+              229,
+              246,
+              7,
+              24,
+              41,
+              58,
+              75,
+              92,
+              109,
+              126,
+              143,
+              144,
+              161,
+              178,
+              195,
+              212,
+              229,
+              246,
+              7,
+              24,
+              41,
+              58,
+              75,
+              92,
+              109
+            ],
+            "external_dest": [
+              25,
+              186,
+              104,
+              88,
+              90,
+              10,
+              49,
+              169,
+              26,
+              166,
+              236,
+              163,
+              94,
+              188,
+              213,
+              7,
+              233,
+              43,
+              38,
+              90
+            ],
+            "requested_at": 13050,
+            "completed": false
+          }
+        ]
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The withdrawal index cannot be read."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPendingWithdrawalsPage",
+      "group": "crosschain",
+      "summary": "Returns withdrawal records by position in the withdrawal index. Clients find their own withdrawal by its intent id.",
+      "params": [
+        {
+          "name": "start_index",
+          "type": "integer",
+          "required": true,
+          "description": "First index position."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": true,
+          "description": "Maximum number of records."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "withdrawals (records in the ace_getPendingWithdrawals format), next_index and total_indexed. Read total_indexed before submitting a withdrawal; the new record is at or after that position."
+      },
+      "example": {
+        "params": [
+          0,
+          10
+        ],
+        "result": {
+          "withdrawals": [],
+          "next_index": 0,
+          "total_indexed": 0
+        }
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The withdrawal index cannot be read."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPhaseBWithdrawalProof",
+      "group": "crosschain",
+      "summary": "Returns the Merkle proof of a withdrawal under the certified Phase B withdrawals root, with the statement it is proven against. The Base vault verifies this proof before it releases funds.",
+      "params": [
+        {
+          "name": "withdrawal_id",
+          "type": "integer",
+          "required": true,
+          "description": "Withdrawal id from the withdrawal index."
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "required": false,
+          "description": "Block height whose Phase B checkpoint to prove against, such as the root a frozen vault last committed. Defaults to the latest hard-final block."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "statement (aceChainId, destination, destinationDomain, height, blockHash, stateRoot, withdrawalsRoot, depositsRoot, depositLeafCount, leafCount, finality) and withdrawal (withdrawalId, destination, destinationDomain, withdrawalKey, token, recipient, amount as a decimal string, leaf, leafIndex, proof, withdrawalsRoot, treeDepth, completed). null when the withdrawal is unknown, is not an ERC-20 payout, or was not yet in the tree at that height."
+      },
+      "example": {
+        "params": [
+          7,
+          null
+        ],
+        "result": {
+          "statement": {
+            "aceChainId": 122776,
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "height": 13060,
+            "blockHash": "0x4f...",
+            "stateRoot": "0x8a...",
+            "withdrawalsRoot": "0x2c...",
+            "depositsRoot": "0x82...",
+            "depositLeafCount": 3,
+            "leafCount": 8,
+            "finality": "Hard"
+          },
+          "withdrawal": {
+            "withdrawalId": 7,
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "withdrawalKey": "0x6d...",
+            "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "recipient": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+            "amount": "25000000",
+            "leaf": "0x91...",
+            "leafIndex": 7,
+            "proof": [
+              "0x3a...",
+              "0x5b..."
+            ],
+            "withdrawalsRoot": "0x2c...",
+            "treeDepth": 32,
+            "completed": false
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "No hard-final checkpoint is available yet, the proof cannot be built, or the proof service is busy (retry later)."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPhaseBWithdrawalsRoot",
+      "group": "crosschain",
+      "summary": "Returns the current Phase B statement (withdrawals root, deposits root and the block they belong to) for a destination chain.",
+      "params": [
+        {
+          "name": "destination",
+          "type": "string",
+          "required": true,
+          "description": "Destination chain name, for example base."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "aceChainId, destination, destinationDomain, height, blockHash, stateRoot, withdrawalsRoot, depositsRoot, depositLeafCount, leafCount and finality."
+      },
+      "example": {
+        "params": [
+          "base"
+        ],
+        "result": {
+          "aceChainId": 122776,
+          "destination": "base",
+          "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+          "height": 13041,
+          "blockHash": "0xec62f35db501f3c1a48b485b00e6287067201c1ddd90d76a87aeea3e09ef82b3",
+          "stateRoot": "0xcf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "withdrawalsRoot": "0xc65e9645644786b620e2dd2ad648ddfcbf4a7e5b1a3a4ecfe7f64667a3f0b7e2",
+          "depositsRoot": "0x8263f9ed50c782f009a566c2b39d8190060b943a72eb5a293295de5781eb3f97",
+          "depositLeafCount": 0,
+          "leafCount": 0,
+          "finality": "Hard"
+        }
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The destination is unknown or no hard-final checkpoint is available yet."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPhaseBFinalityCertificate",
+      "group": "crosschain",
+      "summary": "Returns the aggregated certificate in which more than two thirds of the validators' voting power signed the Phase B statement for a destination chain.",
+      "params": [
+        {
+          "name": "destination",
+          "type": "string",
+          "required": true,
+          "description": "Destination chain name, for example base."
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "required": false,
+          "description": "Block height. Defaults to the latest hard-final block."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "ace_chain_id, destination_domain, epoch, height, block_hash, state_root, withdrawals_root, deposits_root, scheme, validators and attestations. 32-byte values are JSON arrays of numbers. null when no certificate exists for that height."
+      },
+      "example": {
+        "params": [
+          "base",
+          null
+        ],
+        "result": null
+      },
+      "errors": [
+        {
+          "code": -32603,
+          "when": "The destination is unknown."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPhaseBDepositProof",
+      "group": "crosschain",
+      "summary": "Returns the inclusion proof that ACE minted a vault deposit. The vault uses it to mark the deposit as minted.",
+      "params": [
+        {
+          "name": "deposit_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte deposit id from the vault, as hex."
+        },
+        {
+          "name": "deposits_root_hex",
+          "type": "string",
+          "required": false,
+          "description": "Deposits root to prove against. Defaults to the latest hard-final root."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "statement (as in ace_getPhaseBWithdrawalsRoot) and deposit (depositId, destination, destinationDomain, token, depositor, aceRecipient, amount, leaf, leafIndex, proofIndex, proof, depositsRoot, treeDepth, occupied). null when ACE has no record of the deposit."
+      },
+      "example": {
+        "params": [
+          "0x5f2a...",
+          null
+        ],
+        "result": {
+          "statement": {
+            "aceChainId": 122776,
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "height": 13060,
+            "blockHash": "0x4f...",
+            "stateRoot": "0x8a...",
+            "withdrawalsRoot": "0x2c...",
+            "depositsRoot": "0x82...",
+            "depositLeafCount": 3,
+            "leafCount": 8,
+            "finality": "Hard"
+          },
+          "deposit": {
+            "depositId": "0x5f2a...",
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "depositor": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+            "aceRecipient": "0xd07025...",
+            "amount": "25000000",
+            "leaf": "0x77...",
+            "leafIndex": 0,
+            "proofIndex": "0x00...",
+            "proof": [
+              "0x3a...",
+              "0x5b..."
+            ],
+            "depositsRoot": "0x82...",
+            "treeDepth": 160,
+            "occupied": true
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The deposit id or root is not 32 bytes of hex."
+        },
+        {
+          "code": -32603,
+          "when": "No hard-final checkpoint is available yet, the root does not match, or the proof service is busy (retry later)."
+        }
+      ]
+    },
+    {
+      "name": "ace_getPhaseBDepositExclusionProof",
+      "group": "crosschain",
+      "summary": "Returns the proof that a vault deposit is absent from the deposits tree, which a depositor uses to claim a refund from the vault.",
+      "params": [
+        {
+          "name": "deposit_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte deposit id as hex."
+        },
+        {
+          "name": "deposits_root_hex",
+          "type": "string",
+          "required": false,
+          "description": "Deposits root that the proof must match."
+        },
+        {
+          "name": "destination",
+          "type": "string",
+          "required": false,
+          "description": "Destination chain name, for example base."
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "required": false,
+          "description": "Block height of the hard-final certificate to bind the proof to."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "The same format as ace_getPhaseBDepositProof, with deposit.occupied false."
+      },
+      "example": {
+        "params": [
+          "0x5f2a...",
+          null,
+          "base",
+          null
+        ],
+        "result": {
+          "statement": {
+            "aceChainId": 122776,
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "height": 13060,
+            "blockHash": "0x4f...",
+            "stateRoot": "0x8a...",
+            "withdrawalsRoot": "0x2c...",
+            "depositsRoot": "0x82...",
+            "depositLeafCount": 3,
+            "leafCount": 8,
+            "finality": "Hard"
+          },
+          "deposit": {
+            "depositId": "0x5f2a...",
+            "destination": "base",
+            "destinationDomain": "0x10a886705ad8387502e150175d2a6c7967486582863cd56aea7a2f1591a19d72",
+            "token": "",
+            "depositor": "",
+            "aceRecipient": "",
+            "amount": "0",
+            "leaf": "0x00...",
+            "leafIndex": 0,
+            "proofIndex": "0x00...",
+            "proof": [
+              "0x3a...",
+              "0x5b..."
+            ],
+            "depositsRoot": "0x82...",
+            "treeDepth": 160,
+            "occupied": false
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The deposit id or root is not 32 bytes of hex."
+        },
+        {
+          "code": -32603,
+          "when": "The destination is unknown, no matching checkpoint is available, or the proof service is busy (retry later)."
+        }
+      ]
+    },
+    {
+      "name": "ace_getIntent",
+      "group": "crosschain",
+      "summary": "Returns the on-chain state of a cross-chain conversion intent: whether it is registered, its status, the escrow account and balance holding its deposit, and whether it can be settled or refunded now.",
+      "params": [
+        {
+          "name": "intent_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte intent id as hex."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "intent_id, registered (false until the intent is registered on chain), status (unregistered, registered, settled or refunded), escrow_id (hex of the escrow account), escrow_balance and source_amount (base units, as decimal strings), expiry_slot (decimal string), current_slot, settleable, refundable, and withdrawal_id (the payout withdrawal once settled or refunded, otherwise null)."
+      },
+      "example": {
+        "params": [
+          "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+        ],
+        "result": {
+          "intent_id": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+          "registered": true,
+          "status": "registered",
+          "escrow_id": "9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e",
+          "escrow_balance": "25000000",
+          "source_amount": "25000000",
+          "expiry_slot": "1204800",
+          "current_slot": 1200000,
+          "settleable": true,
+          "refundable": false,
+          "withdrawal_id": null
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The intent id is not 32-byte hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_isTrustedIssuer",
+      "group": "vc",
+      "summary": "Returns whether an issuer public key is an active trusted issuer at a slot, with its registry record.",
+      "params": [
+        {
+          "name": "issuer_pubkey_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer Ed25519 public key, 32 bytes as hex."
+        },
+        {
+          "name": "at_slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot at which to evaluate the issuer's validity window."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "trusted (active and inside its window at at_slot), active (registered and not revoked), valid_from_slot and valid_until_slot (0 means no end; both 0 when the key was never registered) and issuer_pubkey_hex."
+      },
+      "example": {
+        "params": [
+          "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29",
+          13050
+        ],
+        "result": {
+          "trusted": true,
+          "active": true,
+          "valid_from_slot": 0,
+          "valid_until_slot": 0,
+          "issuer_pubkey_hex": "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "issuer_pubkey_hex is not valid hex or is not 32 bytes."
+        }
+      ]
+    },
+    {
+      "name": "ace_getTrustedIssuerSetRoot",
+      "group": "vc",
+      "summary": "Returns the trusted-issuer set root that the founder account published.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "root_hex: the 32-byte root as hex, or null when no root has been published."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "root_hex": "5f2b8e0c1d4a7b9e3c6f0a2d5b8e1c4f7a0d3b6e9c2f5a8d1b4e7c0a3d6f9b2e"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_listTrustedIssuers",
+      "group": "vc",
+      "summary": "Lists every issuer key ever registered, including revoked ones, in registration order.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "issuers: array of issuer_pubkey_hex, active (whether the key is trusted at the current slot: registered, not revoked and within its validity), valid_from_slot, valid_until_slot (0 means no end), applicant_idcom_hex (the ace1 address that filed the issuer's application, or null when the founder registered the key directly) and profile (the application's institution profile, or null)."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "issuers": [
+            {
+              "issuer_pubkey_hex": "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29",
+              "active": true,
+              "valid_from_slot": 0,
+              "valid_until_slot": 0,
+              "applicant_idcom_hex": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+              "profile": "{\"type\":\"bank\",\"name\":\"Example Bank\",\"domain\":\"bank.example.com\",\"country\":\"DE\"}"
+            }
+          ]
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_listIssuerApplications",
+      "group": "vc",
+      "summary": "Lists issuer applications one page at a time, in filing order.",
+      "params": [
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Position in the application index to start from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "applications: array of issuer_pubkey_hex, applicant_idcom_hex (ace1 address), status (pending, approved or rejected) and profile (the institution profile, an empty string when none was filed); total: number of applications in the index; next_start: the start value of the next page, or null on the last page. An issuer key that applies again after a rejection keeps its original position."
+      },
+      "example": {
+        "params": [
+          0,
+          100
+        ],
+        "result": {
+          "applications": [
+            {
+              "issuer_pubkey_hex": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+              "applicant_idcom_hex": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+              "status": "pending",
+              "profile": ""
+            }
+          ],
+          "total": 1,
+          "next_start": null
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "limit is 0. Omit limit for the default page of 100."
+        }
+      ]
+    },
+    {
+      "name": "ace_isVcAttestationValid",
+      "group": "vc",
+      "summary": "Returns whether a credential attestation leaf is registered and valid at a slot.",
+      "params": [
+        {
+          "name": "policy_pseudonym_hex",
+          "type": "string",
+          "required": true,
+          "description": "Policy pseudonym, 32 bytes as hex (an optional 0x prefix is accepted)."
+        },
+        {
+          "name": "attribute_gate_hex",
+          "type": "string",
+          "required": true,
+          "description": "Attribute gate commitment, 32 bytes as hex (an optional 0x prefix is accepted)."
+        },
+        {
+          "name": "policy_epoch",
+          "type": "integer",
+          "required": true,
+          "description": "Policy epoch."
+        },
+        {
+          "name": "operation_class",
+          "type": "integer",
+          "required": true,
+          "description": "Operation class (unsigned 32-bit)."
+        },
+        {
+          "name": "at_slot",
+          "type": "integer",
+          "required": true,
+          "description": "Slot at which to evaluate validity."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "valid and leaf_hex (the Poseidon attestation leaf computed from the four inputs). valid is true when the leaf is registered and not revoked, its own expiry has not passed at at_slot, and the issuer that registered it is a trusted issuer at at_slot."
+      },
+      "example": {
+        "params": [
+          "0x1c4f7a0d3b6e9c2f5a8d1b4e7c0a3d6f9b2e5f2b8e0c1d4a7b9e3c6f0a2d5b8e",
+          "0x2d5b8e1c4f7a0d3b6e9c2f5a8d1b4e7c0a3d6f9b2e5f2b8e0c1d4a7b9e3c6f0a",
+          1,
+          1,
+          13050
+        ],
+        "result": {
+          "valid": false,
+          "leaf_hex": "0e7c0a3d6f9b2e5f2b8e0c1d4a7b9e3c6f0a2d5b8e1c4f7a0d3b6e9c2f5a8d1b"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A hex field is malformed or not 32 bytes."
+        }
+      ]
+    },
+    {
+      "name": "ace_applyTrustedIssuer",
+      "group": "vc",
+      "summary": "Submits an application to become a trusted issuer, signed by the applying account. The founder account later approves or rejects it.",
+      "params": [
+        {
+          "name": "sender_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Applying account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "issuer_pubkey_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer Ed25519 public key to be trusted, 32 bytes as hex."
+        },
+        {
+          "name": "nonce",
+          "type": "integer",
+          "required": true,
+          "description": "The applying account's next nonce (pending_nonce from ace_getAccount)."
+        },
+        {
+          "name": "credential_hex",
+          "type": "string",
+          "required": true,
+          "description": "Signature over the ACE attestation of SHA-256(payload), the sender, the domain and a zero context tag, as for ace_submitSignedPayload. The payload is 0x61 || 0x0A || nonce (8 bytes, little-endian) || issuer public key (32 bytes) || possession signature (64 bytes)."
+        },
+        {
+          "name": "pubkey_hex",
+          "type": "string",
+          "required": true,
+          "description": "The sender's public key, as for ace_submitSignedTransfer."
+        },
+        {
+          "name": "domain_chain_id",
+          "type": "integer",
+          "required": true,
+          "description": "122776."
+        },
+        {
+          "name": "domain_slot",
+          "type": "integer",
+          "required": true,
+          "description": "A recent slot that the signature binds to."
+        },
+        {
+          "name": "possession_signature_hex",
+          "type": "string",
+          "required": false,
+          "description": "Proof that the applicant holds the issuer key: the issuer key's Ed25519 signature, 64 bytes as hex, over SHA-256(\"ace:vc:issuer-application-pop:v1\" || chain id (4 bytes, little-endian) || applying account (32 bytes) || SHA-256(profile) || nonce (8 bytes, little-endian)), where the profile is empty for this method. Mainnet refuses an application without it."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "tx_hash (canonical transaction hash, hex without 0x) and status (submitted). The application is recorded when the transaction executes; it fails if the possession signature is missing or does not verify, if the key is zero, is already a registered issuer, or already has a pending or approved application. A key whose application was rejected may apply again. To file an institution profile with the application, submit the payload through ace_submitSignedPayload with the profile appended: its length (2 bytes, little-endian, 1 to 512) followed by the profile as UTF-8, and sign the possession message over that profile."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          5,
+          "7a3c...",
+          "6fd44fa0d973e5e38456fb2d3de954258ae91425c8b59676691b1f693d7d6747",
+          122776,
+          13048,
+          "e4b1..."
+        ],
+        "result": {
+          "tx_hash": "5b0f7c3c3f8e2b1d9a6e4c0b7d2f1a8e3c6b9d0e2f4a7c1b5d8e0f3a6c9b2d4e",
+          "status": "submitted"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A hex field is malformed, the issuer key is not 32 bytes, a key or signature has an unsupported length, the signature does not verify, or the mempool refuses the transaction."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        },
+        {
+          "code": -32603,
+          "when": "The key cannot authorize this operation for the account."
+        }
+      ]
+    },
+    {
+      "name": "eth_chainId",
+      "group": "evm",
+      "summary": "Returns the chain id.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Chain id as a hex quantity."
+      },
+      "example": {
+        "params": [],
+        "result": "0x1df98"
+      },
+      "errors": []
+    },
+    {
+      "name": "eth_blockNumber",
+      "group": "evm",
+      "summary": "Returns the number of the latest stored block.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Block number (slot) as a hex quantity."
+      },
+      "example": {
+        "params": [],
+        "result": "0x3371"
+      },
+      "errors": [],
+      "ethereum_differences": [
+        "The block number is the ACE slot number."
+      ]
+    },
+    {
+      "name": "eth_getBalance",
+      "group": "evm",
+      "summary": "Returns the native ACE balance of the account linked to an EVM address.",
+      "params": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "description": "20-byte address."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Balance in wei (10^-18 ACE; 1 ACE base unit = 10^9 wei) as a hex quantity. 0x0 for an unknown address."
+      },
+      "example": {
+        "params": [
+          "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "latest"
+        ],
+        "result": "0x1158e460913d0000"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is malformed, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "The balance is in wei as on Ethereum and is always a multiple of 10^9 wei, because ACE keeps 9 decimals on chain.",
+        "Only the latest state is available: a block number, earliest, safe or finalized is refused."
+      ]
+    },
+    {
+      "name": "eth_getTransactionCount",
+      "group": "evm",
+      "summary": "Returns the nonce of the account linked to an EVM address.",
+      "params": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "description": "20-byte address."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted). pending includes transactions waiting in this node's mempool."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Nonce as a hex quantity. An encrypted-lane envelope consumes its nonce when it is included in a block."
+      },
+      "example": {
+        "params": [
+          "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "pending"
+        ],
+        "result": "0x5"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is malformed, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "Only the latest state is available: a block number, earliest, safe or finalized is refused.",
+        "The nonce is the ACE account nonce, shared by native and EVM transactions of the same account."
+      ]
+    },
+    {
+      "name": "eth_sendRawTransaction",
+      "group": "evm",
+      "summary": "Submits a signed EVM transaction.",
+      "params": [
+        {
+          "name": "raw_hex",
+          "type": "string",
+          "required": true,
+          "description": "Signed transaction (legacy EIP-155, EIP-2930 or EIP-1559) with chain id 122776."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Ethereum transaction hash."
+      },
+      "example": {
+        "params": [
+          "0x02f8..."
+        ],
+        "result": "0x8b0c4b4c64fbe6a1d1e9f0c7a3b2d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The input is not an EVM transaction, does not decode, has another chain id, has an invalid signature, is type 3 (blob) or type 4 (EIP-7702), has a value that is not a multiple of 10^9 wei, or the mempool refuses it (stale nonce, nonce gap, duplicate)."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        }
+      ],
+      "ethereum_differences": [
+        "Blob (type 3) and EIP-7702 (type 4) transactions are refused.",
+        "The transaction pays the flat ACE fee of 20,000 base units and the fixed gas price of 1 gwei on its gas limit, with the unused gas paid back up to a fifth of the limit; its gas price fields do not change the fee. A gas limit of zero is refused."
+      ]
+    },
+    {
+      "name": "eth_call",
+      "group": "evm",
+      "summary": "Executes a call against the latest state without creating a transaction.",
+      "params": [
+        {
+          "name": "call_object",
+          "type": "object",
+          "required": true,
+          "description": "Transaction call object: from, to, gas, value, data (or input)."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Return data as hex."
+      },
+      "example": {
+        "params": [
+          {
+            "to": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc",
+            "data": "0x313ce567"
+          },
+          "latest"
+        ],
+        "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+      },
+      "errors": [
+        {
+          "code": 3,
+          "when": "The call reverted. data holds the revert data."
+        },
+        {
+          "code": -32602,
+          "when": "The call object is malformed, the execution halted, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "Only the latest state is available: a block number, earliest, safe or finalized is refused."
+      ]
+    },
+    {
+      "name": "eth_estimateGas",
+      "group": "evm",
+      "summary": "Estimates the gas a transaction would use, by executing it against the latest state.",
+      "params": [
+        {
+          "name": "call_object",
+          "type": "object",
+          "required": true,
+          "description": "Transaction call object: from, to, gas, value, data (or input)."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Gas as a hex quantity."
+      },
+      "example": {
+        "params": [
+          {
+            "from": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+            "to": "0x0000000000000000000000000000000000000001",
+            "value": "0x0"
+          }
+        ],
+        "result": "0x5dc0"
+      },
+      "errors": [
+        {
+          "code": 3,
+          "when": "The execution reverted. data holds the revert data."
+        },
+        {
+          "code": -32602,
+          "when": "The call object is malformed, the execution halted, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "Only the latest state is available.",
+        "The transaction pays the flat ACE fee of 20,000 base units and the fixed gas price of 1 gwei on its gas limit, with the unused gas paid back up to a fifth of the limit; the estimate does not depend on gas prices."
+      ]
+    },
+    {
+      "name": "eth_gasPrice",
+      "group": "evm",
+      "summary": "Returns the gas price.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "0x3b9aca00 (1 gwei), on mainnet and on the testnet."
+      },
+      "example": {
+        "params": [],
+        "result": "0x3b9aca00"
+      },
+      "errors": [],
+      "ethereum_differences": [
+        "The gas price is fixed at 1 gwei and does not follow demand. A transaction also pays the flat fee of 20,000 base units, which the gas price does not include."
+      ]
+    },
+    {
+      "name": "eth_maxPriorityFeePerGas",
+      "group": "evm",
+      "summary": "Returns the priority fee per gas.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Always 0x0."
+      },
+      "example": {
+        "params": [],
+        "result": "0x0"
+      },
+      "errors": [],
+      "ethereum_differences": [
+        "Always 0x0."
+      ]
+    },
+    {
+      "name": "eth_feeHistory",
+      "group": "evm",
+      "summary": "Returns fee history in the EIP-1559 format.",
+      "params": [
+        {
+          "name": "block_count",
+          "type": "string",
+          "required": true,
+          "description": "Number of blocks, at most 1,024."
+        },
+        {
+          "name": "newest_block",
+          "type": "string",
+          "required": true,
+          "description": "Newest block: a number or latest, pending, safe or finalized."
+        },
+        {
+          "name": "reward_percentiles",
+          "type": "array",
+          "required": false,
+          "description": "Percentiles for the reward field."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "oldestBlock, baseFeePerGas (count + 1 entries), gasUsedRatio and, when percentiles are given, reward. baseFeePerGas is the fixed gas price of each block and rewards are zero; gasUsedRatio is the block's gas used divided by the 30,000,000 gas limit that block responses report, which ACE does not enforce, so it is not a congestion measure."
+      },
+      "example": {
+        "params": [
+          "0x2",
+          "latest",
+          [
+            25,
+            75
+          ]
+        ],
+        "result": {
+          "baseFeePerGas": [
+            "0x3b9aca00",
+            "0x3b9aca00",
+            "0x3b9aca00"
+          ],
+          "gasUsedRatio": [
+            0.0017,
+            0.0
+          ],
+          "oldestBlock": "0x3371",
+          "reward": [
+            [
+              "0x0",
+              "0x0"
+            ],
+            [
+              "0x0",
+              "0x0"
+            ]
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The newest block is beyond the stored head, or a requested block is not held by this node."
+        }
+      ],
+      "ethereum_differences": [
+        "Always one entry with zero fees, whatever block_count and newest_block are."
+      ]
+    },
+    {
+      "name": "eth_getBlockByNumber",
+      "group": "evm",
+      "summary": "Returns a block by number.",
+      "params": [
+        {
+          "name": "block",
+          "type": "string",
+          "required": true,
+          "description": "Hex block number, or earliest, latest, pending, safe or finalized."
+        },
+        {
+          "name": "full_transactions",
+          "type": "boolean",
+          "required": true,
+          "description": "true for full transaction objects, false for hashes."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Block in the Ethereum format, or null when no block is stored at that number. A decrypted inner transaction of an encrypted-lane envelope appears in the block that executed it, under its env_hash, before the block's own transactions."
+      },
+      "example": {
+        "params": [
+          "latest",
+          false
+        ],
+        "result": {
+          "number": "0x31ed",
+          "hash": "0x6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f",
+          "parentHash": "0xf619c2cf44d6ee8a0a571f913228a1f3ed11de09be3e8560ff93eb3725024da6",
+          "nonce": "0x0000000000000000",
+          "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+          "logsBloom": "0x0000...0000",
+          "transactionsRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "stateRoot": "0xcf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "receiptsRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "miner": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "difficulty": "0x0",
+          "totalDifficulty": "0x0",
+          "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "extraData": "0x",
+          "size": "0x100",
+          "gasLimit": "0x1c9c380",
+          "gasUsed": "0x0",
+          "timestamp": "0x6affc4df",
+          "transactions": [],
+          "uncles": [],
+          "baseFeePerGas": "0x3b9aca00"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The block number is malformed."
+        }
+      ],
+      "ethereum_differences": [
+        "safe and finalized resolve to the latest stored block; use ace_getFinalityStatus for finality.",
+        "difficulty and nonce are zero, baseFeePerGas is the fixed gas price, and uncles is empty.",
+        "A decrypted inner transaction of an encrypted-lane envelope appears in the block that executed it, under its env_hash, before the block's own transactions."
+      ]
+    },
+    {
+      "name": "eth_getBlockByHash",
+      "group": "evm",
+      "summary": "Returns a block by hash.",
+      "params": [
+        {
+          "name": "hash",
+          "type": "string",
+          "required": true,
+          "description": "32-byte block hash."
+        },
+        {
+          "name": "full_transactions",
+          "type": "boolean",
+          "required": true,
+          "description": "true for full transaction objects, false for hashes."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Block in the eth_getBlockByNumber format, or null."
+      },
+      "example": {
+        "params": [
+          "0x6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f",
+          false
+        ],
+        "result": {
+          "number": "0x31ed",
+          "hash": "0x6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f",
+          "parentHash": "0xf619c2cf44d6ee8a0a571f913228a1f3ed11de09be3e8560ff93eb3725024da6",
+          "nonce": "0x0000000000000000",
+          "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+          "logsBloom": "0x0000...0000",
+          "transactionsRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "stateRoot": "0xcf76dd4645804439a7cf916a7d2304998d514eee3ce61b8df745497cda76adca",
+          "receiptsRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "miner": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "difficulty": "0x0",
+          "totalDifficulty": "0x0",
+          "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "extraData": "0x",
+          "size": "0x100",
+          "gasLimit": "0x1c9c380",
+          "gasUsed": "0x0",
+          "timestamp": "0x6affc4df",
+          "transactions": [],
+          "uncles": [],
+          "baseFeePerGas": "0x3b9aca00"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "eth_getBlockTransactionCountByNumber",
+      "group": "evm",
+      "summary": "Returns the number of transactions in a block, by number.",
+      "params": [
+        {
+          "name": "block",
+          "type": "string",
+          "required": true,
+          "description": "Hex block number or block tag."
+        }
+      ],
+      "result": {
+        "type": "string | null",
+        "description": "Count as a hex quantity, or null. The count includes the decrypted inner transactions the block executed."
+      },
+      "example": {
+        "params": [
+          "latest"
+        ],
+        "result": "0x0"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The block number is malformed."
+        }
+      ]
+    },
+    {
+      "name": "eth_getBlockTransactionCountByHash",
+      "group": "evm",
+      "summary": "Returns the number of transactions in a block, by hash.",
+      "params": [
+        {
+          "name": "hash",
+          "type": "string",
+          "required": true,
+          "description": "32-byte block hash."
+        }
+      ],
+      "result": {
+        "type": "string | null",
+        "description": "Count as a hex quantity, or null."
+      },
+      "example": {
+        "params": [
+          "0x6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f"
+        ],
+        "result": "0x0"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "eth_getTransactionReceipt",
+      "group": "evm",
+      "summary": "Returns a transaction receipt.",
+      "params": [
+        {
+          "name": "tx_hash",
+          "type": "string",
+          "required": true,
+          "description": "32-byte transaction hash."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Receipt in the Ethereum format (transactionHash, transactionIndex, blockHash, blockNumber, from, to, cumulativeGasUsed, gasUsed, contractAddress, logs, logsBloom, status, effectiveGasPrice, type), or null when the transaction is not in a block. For a decrypted inner transaction (hash env_hash) from is the payer's EVM address, effectiveGasPrice is zero and the receipt belongs to the block that executed it."
+      },
+      "example": {
+        "params": [
+          "0x8b0c4b4c64fbe6a1d1e9f0c7a3b2d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9"
+        ],
+        "result": {
+          "transactionHash": "0x8b0c4b4c64fbe6a1d1e9f0c7a3b2d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9",
+          "transactionIndex": "0x0",
+          "blockHash": "0x9e1c2d3b4a5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "blockNumber": "0x32fa",
+          "from": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "to": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc",
+          "cumulativeGasUsed": "0xb5e4",
+          "gasUsed": "0xb5e4",
+          "contractAddress": null,
+          "logs": [],
+          "logsBloom": "0x0000...0000",
+          "status": "0x1",
+          "effectiveGasPrice": "0x3b9aca00",
+          "type": "0x2"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ],
+      "ethereum_differences": [
+        "effectiveGasPrice is the fixed gas price. The fee is the flat ACE fee plus that price on the gas used, or on four fifths of the gas limit when less than that was used.",
+        "A decrypted inner transaction pays its fee when its envelope is included, so its effectiveGasPrice is zero and its gas is not refunded."
+      ]
+    },
+    {
+      "name": "eth_getTransactionByHash",
+      "group": "evm",
+      "summary": "Returns a transaction included in a block.",
+      "params": [
+        {
+          "name": "tx_hash",
+          "type": "string",
+          "required": true,
+          "description": "32-byte transaction hash."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Transaction (hash, nonce, blockHash, blockNumber, transactionIndex, from, to, value, gas, gasPrice, input, type), or null when the transaction is not in a block. Pending transactions are not returned. For a decrypted inner transaction (hash env_hash): from is the payer's EVM address, nonce is the envelope nonce, gas is the payload gas limit, gasPrice, v, r and s are zero, and aceEncrypted is true. null after the envelope is included and before the next block executes it; ace_getEncryptedTxStatus reports that state."
+      },
+      "example": {
+        "params": [
+          "0x8b0c4b4c64fbe6a1d1e9f0c7a3b2d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9"
+        ],
+        "result": {
+          "hash": "0x8b0c4b4c64fbe6a1d1e9f0c7a3b2d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9",
+          "nonce": "0x5",
+          "blockHash": "0x9e1c2d3b4a5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "blockNumber": "0x32fa",
+          "transactionIndex": "0x0",
+          "from": "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "to": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc",
+          "value": "0x0",
+          "gas": "0x186a0",
+          "gasPrice": "0x0",
+          "input": "0xa9059cbb...",
+          "type": "0x2"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash is not 32 bytes of hex."
+        }
+      ],
+      "ethereum_differences": [
+        "Transactions still in the mempool return null.",
+        "A decrypted inner transaction carries no signature (v, r and s are zero) and the extra field aceEncrypted: true."
+      ]
+    },
+    {
+      "name": "eth_getTransactionByBlockNumberAndIndex",
+      "group": "evm",
+      "summary": "Returns a transaction by block number and position.",
+      "params": [
+        {
+          "name": "block",
+          "type": "string",
+          "required": true,
+          "description": "Hex block number or block tag."
+        },
+        {
+          "name": "index",
+          "type": "string",
+          "required": true,
+          "description": "Position as a hex quantity."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Transaction in the eth_getTransactionByHash format, or null. Positions start with the decrypted inner transactions the block executed."
+      },
+      "example": {
+        "params": [
+          "latest",
+          "0x0"
+        ],
+        "result": null
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The block number or index is malformed."
+        }
+      ]
+    },
+    {
+      "name": "eth_getTransactionByBlockHashAndIndex",
+      "group": "evm",
+      "summary": "Returns a transaction by block hash and position.",
+      "params": [
+        {
+          "name": "hash",
+          "type": "string",
+          "required": true,
+          "description": "32-byte block hash."
+        },
+        {
+          "name": "index",
+          "type": "string",
+          "required": true,
+          "description": "Position as a hex quantity."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "Transaction in the eth_getTransactionByHash format, or null."
+      },
+      "example": {
+        "params": [
+          "0x6354c7907cade992823311bb65e0bd72e8af4fa012478769209a0c9d1481c99f",
+          "0x0"
+        ],
+        "result": null
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The hash or index is malformed."
+        }
+      ]
+    },
+    {
+      "name": "eth_getBlockReceipts",
+      "group": "evm",
+      "summary": "Returns the receipts of all transactions in a block.",
+      "params": [
+        {
+          "name": "block",
+          "type": "string",
+          "required": true,
+          "description": "Hex block number or block tag."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Receipts in the eth_getTransactionReceipt format. The receipts of the decrypted inner transactions the block executed come first."
+      },
+      "example": {
+        "params": [
+          "latest"
+        ],
+        "result": []
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The block number is malformed or no block is stored at that number."
+        }
+      ]
+    },
+    {
+      "name": "eth_getCode",
+      "group": "evm",
+      "summary": "Returns the code at an address.",
+      "params": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "description": "20-byte address."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Code as hex; 0x for an address without code. A runtime ERC-20 address returns its stub code."
+      },
+      "example": {
+        "params": [
+          "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "latest"
+        ],
+        "result": "0x"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address is malformed, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "Only the latest state is available: a block number, earliest, safe or finalized is refused."
+      ]
+    },
+    {
+      "name": "eth_getStorageAt",
+      "group": "evm",
+      "summary": "Returns the value of a storage slot.",
+      "params": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "description": "20-byte address."
+        },
+        {
+          "name": "position",
+          "type": "string",
+          "required": true,
+          "description": "Storage slot as a hex quantity."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "description": "latest or pending (or omitted)."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "32-byte value as hex."
+      },
+      "example": {
+        "params": [
+          "0x19ba68585a0a31a91aa6eca35ebcd507e92b265a",
+          "0x0",
+          "latest"
+        ],
+        "result": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The address or position is malformed, or the block is anything other than latest, pending or omitted."
+        }
+      ],
+      "ethereum_differences": [
+        "Only the latest state is available: a block number, earliest, safe or finalized is refused."
+      ]
+    },
+    {
+      "name": "eth_syncing",
+      "group": "evm",
+      "summary": "Returns the sync status.",
+      "params": [],
+      "result": {
+        "type": "boolean",
+        "description": "Always false."
+      },
+      "example": {
+        "params": [],
+        "result": false
+      },
+      "errors": [],
+      "ethereum_differences": [
+        "Always false."
+      ]
+    },
+    {
+      "name": "eth_accounts",
+      "group": "evm",
+      "summary": "Returns the accounts the node manages.",
+      "params": [],
+      "result": {
+        "type": "array",
+        "description": "Always empty: the node holds no keys. Sign transactions in the wallet and submit them with eth_sendRawTransaction."
+      },
+      "example": {
+        "params": [],
+        "result": []
+      },
+      "errors": []
+    },
+    {
+      "name": "eth_getLogs",
+      "group": "evm",
+      "summary": "Returns logs that match a filter.",
+      "params": [
+        {
+          "name": "filter",
+          "type": "object",
+          "required": true,
+          "description": "fromBlock, toBlock (default latest), blockHash, address (one or a list) and topics."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Logs (address, topics, data, blockNumber, transactionHash, transactionIndex, blockHash, logIndex, removed), at most 10,000. Logs of decrypted inner transactions carry their env_hash as transactionHash."
+      },
+      "example": {
+        "params": [
+          {
+            "fromBlock": "0x3300",
+            "toBlock": "latest",
+            "address": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc"
+          }
+        ],
+        "result": []
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The filter is malformed or spans more than 1,000 blocks."
+        },
+        {
+          "code": -32602,
+          "when": "The query matches more than 10,000 logs; narrow the block range, address or topics."
+        }
+      ],
+      "ethereum_differences": [
+        "A query spans at most 1,000 blocks and returns at most 10,000 logs."
+      ]
+    },
+    {
+      "name": "eth_newFilter",
+      "group": "evm",
+      "summary": "Installs a log filter.",
+      "params": [
+        {
+          "name": "filter",
+          "type": "object",
+          "required": true,
+          "description": "Filter object as in eth_getLogs."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Filter id."
+      },
+      "example": {
+        "params": [
+          {
+            "address": "0x97aa43211c2dc5e06edcbf98add9f58f67bee2cc"
+          }
+        ],
+        "result": "0xb22a66cad1a49463"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The filter is malformed or the node has no room for another filter."
+        }
+      ],
+      "ethereum_differences": [
+        "Filters are held by the node that installed them and expire after 5 minutes without a poll."
+      ]
+    },
+    {
+      "name": "eth_newBlockFilter",
+      "group": "evm",
+      "summary": "Installs a filter that reports new block hashes.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Filter id."
+      },
+      "example": {
+        "params": [],
+        "result": "0xb22a66cad1a49463"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The node has no room for another filter."
+        }
+      ],
+      "ethereum_differences": [
+        "Filters expire after 5 minutes without a poll."
+      ]
+    },
+    {
+      "name": "eth_newPendingTransactionFilter",
+      "group": "evm",
+      "summary": "Installs a filter that reports hashes of new pending EVM transactions.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Filter id."
+      },
+      "example": {
+        "params": [],
+        "result": "0x51d3c0b2a4e6f789"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The node has no room for another filter."
+        }
+      ],
+      "ethereum_differences": [
+        "Filters expire after 5 minutes without a poll."
+      ]
+    },
+    {
+      "name": "eth_getFilterChanges",
+      "group": "evm",
+      "summary": "Returns what a filter has collected since the last poll.",
+      "params": [
+        {
+          "name": "filter_id",
+          "type": "string",
+          "required": true,
+          "description": "Filter id."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Logs for a log filter; block or transaction hashes for the other filters."
+      },
+      "example": {
+        "params": [
+          "0xb22a66cad1a49463"
+        ],
+        "result": []
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The filter id is unknown or expired."
+        },
+        {
+          "code": -32602,
+          "when": "The filter fell behind the node's event buffer; it is removed. Install a new filter and read the missed blocks or logs by block range."
+        }
+      ]
+    },
+    {
+      "name": "eth_getFilterLogs",
+      "group": "evm",
+      "summary": "Returns all logs that match a log filter.",
+      "params": [
+        {
+          "name": "filter_id",
+          "type": "string",
+          "required": true,
+          "description": "Id of a log filter."
+        }
+      ],
+      "result": {
+        "type": "array",
+        "description": "Logs in the eth_getLogs format."
+      },
+      "example": {
+        "params": [
+          "0xb22a66cad1a49463"
+        ],
+        "result": []
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The filter id is unknown, expired, or not a log filter."
+        }
+      ]
+    },
+    {
+      "name": "eth_uninstallFilter",
+      "group": "evm",
+      "summary": "Removes a filter.",
+      "params": [
+        {
+          "name": "filter_id",
+          "type": "string",
+          "required": true,
+          "description": "Filter id."
+        }
+      ],
+      "result": {
+        "type": "boolean",
+        "description": "true when the filter existed."
+      },
+      "example": {
+        "params": [
+          "0xb22a66cad1a49463"
+        ],
+        "result": true
+      },
+      "errors": []
+    },
+    {
+      "name": "eth_subscribe",
+      "group": "evm",
+      "summary": "Opens a subscription over WebSocket. Notifications arrive as eth_subscription messages.",
+      "params": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "description": "newHeads, logs or newPendingTransactions."
+        },
+        {
+          "name": "params",
+          "type": "object",
+          "required": false,
+          "description": "For logs: a filter object with address and topics."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "Subscription id."
+      },
+      "example": {
+        "params": [
+          "newHeads"
+        ],
+        "result": "0x9cef478923ff08bf67fde6c64013158d"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The kind is not supported or the filter is malformed."
+        },
+        {
+          "code": -32603,
+          "when": "The request was sent over HTTP; subscriptions require WebSocket."
+        }
+      ]
+    },
+    {
+      "name": "eth_unsubscribe",
+      "group": "evm",
+      "summary": "Closes a subscription.",
+      "params": [
+        {
+          "name": "subscription_id",
+          "type": "string",
+          "required": true,
+          "description": "Subscription id returned by eth_subscribe."
+        }
+      ],
+      "result": {
+        "type": "boolean",
+        "description": "true when the subscription existed."
+      },
+      "example": {
+        "params": [
+          "0x9cef478923ff08bf67fde6c64013158d"
+        ],
+        "result": true
+      },
+      "errors": []
+    },
+    {
+      "name": "net_version",
+      "group": "evm",
+      "summary": "Returns the network id.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Chain id as a decimal string."
+      },
+      "example": {
+        "params": [],
+        "result": "122776"
+      },
+      "errors": []
+    },
+    {
+      "name": "net_listening",
+      "group": "evm",
+      "summary": "Reports whether the node accepts connections.",
+      "params": [],
+      "result": {
+        "type": "boolean",
+        "description": "Always true."
+      },
+      "example": {
+        "params": [],
+        "result": true
+      },
+      "errors": []
+    },
+    {
+      "name": "net_peerCount",
+      "group": "evm",
+      "summary": "Returns the number of connected peers.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Peer count as a hex quantity."
+      },
+      "example": {
+        "params": [],
+        "result": "0x4"
+      },
+      "errors": []
+    },
+    {
+      "name": "web3_clientVersion",
+      "group": "evm",
+      "summary": "Returns the client version.",
+      "params": [],
+      "result": {
+        "type": "string",
+        "description": "Client name and version."
+      },
+      "example": {
+        "params": [],
+        "result": "ACE-Chain/0.1.0/rust"
+      },
+      "errors": []
+    },
+    {
+      "name": "ace_buildTokenCreate",
+      "group": "tokens",
+      "summary": "Builds the unsigned payload that issues a new token (SVM CreateMint) and returns the id the token will have.",
+      "params": [
+        {
+          "name": "seed_hex",
+          "type": "string",
+          "required": true,
+          "description": "Any 32-byte value as hex, chosen by the issuer. Different seeds give different tokens from the same issuer."
+        },
+        {
+          "name": "decimals",
+          "type": "integer",
+          "required": true,
+          "description": "Number of decimals, 1 to 255. The transaction fails with 0."
+        },
+        {
+          "name": "issuer_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer account (ace1... or 32-byte hex). This account must sign the transaction and becomes the mint authority."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex (the unsigned operation payload) and mint_id_hex, SHA-256(\"ace-user-mint:v1\" || issuer || seed). Sign the attestation over payload_hex with the key of the account named below and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The transaction fails if decimals is 0, if a token with this id already exists or if it is signed by an account other than the issuer."
+      },
+      "example": {
+        "params": [
+          "77a3b100381fa478ee0b9a831bcd478c251c5be1415c8e2a74851f1d48312a70",
+          6,
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": {
+          "payload_hex": "20000000...",
+          "mint_id_hex": "d811473f8c0960656d57c447770c6d66eefb7904e3680915cd9d914b050ee29a"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The seed is not 32 bytes of hex, decimals is outside 0 to 255, or the issuer account is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildTokenMint",
+      "group": "tokens",
+      "summary": "Builds the unsigned payload that mints new units of a token to an account (SVM MintToOwner).",
+      "params": [
+        {
+          "name": "mint_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte token mint id as hex."
+        },
+        {
+          "name": "owner_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account that receives the new units (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "amount",
+          "type": "integer",
+          "required": true,
+          "description": "Amount in the token's base units, as a JSON integer up to 18446744073709551615 (unlike the decimal-string amounts elsewhere in this group). JavaScript numbers lose precision above 2^53, so a client must write larger amounts as exact JSON integers."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. Sign the attestation over payload_hex with the key of the account named below and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. Only the token's mint authority may sign it. The transaction fails if the token does not exist, the signer is not the mint authority, the supply would overflow, or the recipient's receive policy refuses the credit. An amount of 0 changes nothing."
+      },
+      "example": {
+        "params": [
+          "d811473f8c0960656d57c447770c6d66eefb7904e3680915cd9d914b050ee29a",
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          1000000000
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000002..."
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The mint id is not 32 bytes of hex, the account is malformed, or the amount is not a non-negative integer that fits in 64 bits."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildTokenSetAuthority",
+      "group": "tokens",
+      "summary": "Builds the unsigned payload that transfers or renounces a token's mint authority (SVM SetAuthority).",
+      "params": [
+        {
+          "name": "mint_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte token mint id as hex."
+        },
+        {
+          "name": "new_authority_hex",
+          "type": "string",
+          "required": false,
+          "description": "New mint authority (ace1... or 32-byte hex). Omit it, or pass the all-zero value, to renounce the authority."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and renounced (true when the new authority is the all-zero value). Sign the attestation over payload_hex with the key of the account named below and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. Only the current mint authority may sign it. Renouncing is irreversible: no further units can ever be minted, so the supply is fixed on chain. Set the metadata first: once the authority is renounced, the metadata can no longer be set."
+      },
+      "example": {
+        "params": [
+          "d811473f8c0960656d57c447770c6d66eefb7904e3680915cd9d914b050ee29a"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000002...",
+          "renounced": true
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The mint id is not 32 bytes of hex, or the new authority is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildTokenSetMetadata",
+      "group": "tokens",
+      "summary": "Builds the unsigned payload that sets a token's symbol, name and URI (SVM SetMetadata).",
+      "params": [
+        {
+          "name": "mint_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte token mint id as hex."
+        },
+        {
+          "name": "update_authority_hex",
+          "type": "string",
+          "required": true,
+          "description": "Account that may change the metadata afterwards (ace1... or 32-byte hex). Pass the all-zero value to make the metadata immutable."
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "required": true,
+          "description": "Ticker, 1 to 32 bytes after trimming, without control characters."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Display name, at most 96 bytes, without control characters."
+        },
+        {
+          "name": "uri",
+          "type": "string",
+          "required": true,
+          "description": "Metadata URI, at most 256 bytes, without control characters. May be empty."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and verified (always false). Sign the attestation over payload_hex with the key of the account named below and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The first metadata of a token must be signed by its mint authority; later changes must be signed by the current update authority. The transaction fails once the metadata is immutable. Setting metadata never changes the verified mark; see ace_buildTokenSetVerified."
+      },
+      "example": {
+        "params": [
+          "d811473f8c0960656d57c447770c6d66eefb7904e3680915cd9d914b050ee29a",
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "EXT",
+          "Example Token",
+          "https://example.org/token.json"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000002...",
+          "verified": false
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The mint id is not 32 bytes of hex, the update authority is malformed, the symbol is empty, or a field is too long or contains control characters."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildTokenSetVerified",
+      "group": "tokens",
+      "summary": "Builds the unsigned payload that marks a token as verified or removes the mark (SVM SetVerified).",
+      "params": [
+        {
+          "name": "mint_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte token mint id as hex."
+        },
+        {
+          "name": "verified",
+          "type": "boolean",
+          "required": true,
+          "description": "true to mark the token verified, false to remove the mark."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and verified (the requested value). Sign the attestation over payload_hex with the key of the account named below and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. Only the token verification authority may sign it; token issuers cannot verify their own tokens. The verification authority is set in the genesis file and cannot be changed by a transaction; on mainnet it is the founder account. The transaction fails if the token does not exist or has no metadata yet."
+      },
+      "example": {
+        "params": [
+          "d811473f8c0960656d57c447770c6d66eefb7904e3680915cd9d914b050ee29a",
+          true
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000002...",
+          "verified": true
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The mint id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildNftCreateCollection",
+      "group": "nft",
+      "summary": "Builds the unsigned payload that creates an NFT collection (Unique721 standard).",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex: SHA-256(\"ace-nft-collection-v1:\" || the creating account's id_com || seed), or a Vadar SA2 collection id. It must not be in use."
+        },
+        {
+          "name": "seed_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte seed as hex that the collection id is derived from, chosen by the creator; for a Vadar SA2 collection, the DiscoveryID."
+        },
+        {
+          "name": "flags",
+          "type": "integer",
+          "required": true,
+          "description": "Collection flags, 0 to 65535: 1 transferable, 2 burnable, 4 encrypted payloads allowed, 8 paused. For example, 7 allows transfer, burn and encrypted payloads."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Collection name, at most 96 bytes, without control characters."
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "required": true,
+          "description": "Collection symbol, 1 to 32 bytes, without control characters."
+        },
+        {
+          "name": "base_uri",
+          "type": "string",
+          "required": true,
+          "description": "Base URI, at most 256 bytes, without control characters. May be empty."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex, collection_id_hex and standard (0, Unique721). Sign the attestation over payload_hex with the key of the account that creates the collection and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The signing account becomes the collection's authority and update authority. The transaction fails if the collection id is already in use or the symbol is empty. A collection's flags, authority and metadata cannot be changed after it is created: a collection created with the paused flag (8) can never mint or transfer. The transaction also fails unless the collection id is derived from the signing account and the seed, so no other account can create a collection under an id derived for yours."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          7,
+          "Example Collection",
+          "EXC",
+          "https://example.org/nft/"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003...",
+          "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "standard": 0
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id or seed is not 32 bytes of hex, flags is outside 0 to 65535, or the name, symbol or base URI is too long."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildNftMintUnique",
+      "group": "nft",
+      "summary": "Builds the unsigned payload that mints one NFT without on-chain content into a collection.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "to_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Recipient account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "item_flags",
+          "type": "integer",
+          "required": true,
+          "description": "Item flags, 0 to 255. Only 1 (soulbound) is used; other bits are ignored."
+        },
+        {
+          "name": "uri",
+          "type": "string",
+          "required": true,
+          "description": "Item URI, at most 512 bytes, without control characters. May be empty."
+        },
+        {
+          "name": "content_commitment_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte commitment to the content as hex, for example SHA-256 of the content."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "description": "Content kind, at most 32 bytes: message, image, video, pdf, file, contact, profile, vc-presentation, vc-credential, or a custom label. May be empty."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. Sign the attestation over payload_hex with the key of the account that is the collection's authority and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The item receives the collection's next token id. The transaction fails if the collection does not exist or is paused, the signer is not its authority, or the recipient's receive policy refuses the credit."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          0,
+          "https://example.org/nft/1.json",
+          "cef81fcfb0f13ac23c43fca3e4c7ce1bd4dcb166bed2ffb7062e43825cb8f4a5",
+          "image"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003..."
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id or content commitment is not 32 bytes of hex, the recipient is malformed, item_flags is outside 0 to 255, or the URI or kind is too long."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildNftMintUniqueEncrypted",
+      "group": "nft",
+      "summary": "Builds the unsigned payload that mints one NFT whose encrypted content is stored on chain.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "to_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Recipient account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "item_flags",
+          "type": "integer",
+          "required": true,
+          "description": "Item flags, 0 to 255. Only 1 (soulbound) is used; other bits are ignored."
+        },
+        {
+          "name": "uri",
+          "type": "string",
+          "required": true,
+          "description": "Item URI, at most 512 bytes, without control characters. May be empty."
+        },
+        {
+          "name": "content_commitment_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte commitment to the content as hex, for example SHA-256 of the content."
+        },
+        {
+          "name": "commitment_binds",
+          "type": "integer",
+          "required": true,
+          "description": "What the content commitment covers: 0 the plaintext, 1 the envelope."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "description": "Content kind, at most 32 bytes: message, image, video, pdf, file, contact, profile, vc-presentation, vc-credential, or a custom label. May be empty."
+        },
+        {
+          "name": "envelope_hex",
+          "type": "string",
+          "required": true,
+          "description": "acegf-hybrid-kem-v3 envelope as hex, encrypted by the wallet for the recipient's X25519 and ML-KEM-768 keys. 1 to 524,288 bytes."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex, encryption (acegf-hybrid-kem-v3), envelope_len (bytes), storage_fee (base units, 1,000 per envelope byte, charged on top of the flat transaction fee) and max_onchain_envelope_bytes (524288). Sign the attestation over payload_hex with the key of the account that is the collection's authority and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The node does not inspect the envelope: the minting wallet seals it to the recipient's keys, and the chain does not verify this. A later owner who receives the item by transfer cannot decrypt it. The transaction fails if the collection does not exist, is paused or does not allow encrypted payloads, the signer is not its authority, the envelope is empty, or the recipient's receive policy refuses the credit."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          1,
+          "",
+          "cef81fcfb0f13ac23c43fca3e4c7ce1bd4dcb166bed2ffb7062e43825cb8f4a5",
+          0,
+          "message",
+          "7b2276223a332c226b656d223a..."
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003...",
+          "encryption": "acegf-hybrid-kem-v3",
+          "envelope_len": 2048,
+          "storage_fee": 2048000,
+          "max_onchain_envelope_bytes": 524288
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id or content commitment is not 32 bytes of hex, the recipient is malformed, the envelope is not hex or exceeds 524,288 bytes, the URI or kind is too long, or commitment_binds is not 0 or 1."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildNftTransfer",
+      "group": "nft",
+      "summary": "Builds the unsigned payload that transfers an NFT to another account.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "to_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Recipient account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "token_id",
+          "type": "string",
+          "required": true,
+          "description": "Token id as a decimal string."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. Sign the attestation over payload_hex with the key of the account that owns the item and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The transaction fails if the collection is paused or not transferable, the item does not exist, is burned or is soulbound, the signer is not its owner, or the recipient's receive policy refuses the credit. Transferring an encrypted NFT does not re-encrypt its content: the new owner cannot decrypt it."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          "0"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003..."
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id is not 32 bytes of hex, the recipient is malformed, or the token id is not a decimal integer."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildNftBurn",
+      "group": "nft",
+      "summary": "Builds the unsigned payload that burns an NFT.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "token_id",
+          "type": "string",
+          "required": true,
+          "description": "Token id as a decimal string."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. Sign the attestation over payload_hex with the key of the account that owns the item and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The transaction fails if the collection is not burnable, the item does not exist or is already burned, or the signer is not its owner. A burned item keeps its record, marked burned, and leaves the owner's list."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "0"
+        ],
+        "result": {
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003..."
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id is not 32 bytes of hex, or the token id is not a decimal integer."
+        }
+      ]
+    },
+    {
+      "name": "ace_getNftCollection",
+      "group": "nft",
+      "summary": "Returns an NFT collection.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "collection_id_hex, authority, update_authority, name, symbol, base_uri, standard (0, Unique721), flags, transferable, burnable, encrypted_payload_allowed, paused, verified, and next_token_id, total_minted and total_burned as decimal strings. null when no such collection exists."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa"
+        ],
+        "result": {
+          "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "authority": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "update_authority": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "name": "Example Collection",
+          "symbol": "EXC",
+          "base_uri": "https://example.org/nft/",
+          "standard": 0,
+          "flags": 7,
+          "transferable": true,
+          "burnable": true,
+          "encrypted_payload_allowed": true,
+          "paused": false,
+          "verified": false,
+          "next_token_id": "2",
+          "total_minted": "2",
+          "total_burned": "0"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getNft",
+      "group": "nft",
+      "summary": "Returns one NFT item.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "token_id",
+          "type": "string",
+          "required": true,
+          "description": "Token id as a decimal string."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "collection_id_hex, token_id, owner_idcom, uri, content_commitment (hex), payload_mode (0 none, 1 URI pointer, 2 on-chain ciphertext), encryption and encryption_label (none, acegf-hybrid-kem-v3 or vadar-sa2), flags, soulbound, burned, has_payload, kind, content_type, content_type_label and commitment_binds. A burned item is still returned, with burned true. null when no such item exists."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "1"
+        ],
+        "result": {
+          "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "token_id": "1",
+          "owner_idcom": "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          "uri": "",
+          "content_commitment": "cef81fcfb0f13ac23c43fca3e4c7ce1bd4dcb166bed2ffb7062e43825cb8f4a5",
+          "payload_mode": 2,
+          "encryption": 1,
+          "encryption_label": "acegf-hybrid-kem-v3",
+          "flags": 5,
+          "soulbound": true,
+          "burned": false,
+          "has_payload": true,
+          "kind": "message",
+          "content_type": "message",
+          "content_type_label": "Message",
+          "commitment_binds": 0
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id is not 32 bytes of hex, or the token id is not a decimal integer."
+        }
+      ]
+    },
+    {
+      "name": "ace_getNftPayload",
+      "group": "nft",
+      "summary": "Returns the encrypted envelope stored on chain for an NFT item.",
+      "params": [
+        {
+          "name": "collection_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte collection id as hex."
+        },
+        {
+          "name": "token_id",
+          "type": "string",
+          "required": true,
+          "description": "Token id as a decimal string."
+        }
+      ],
+      "result": {
+        "type": "object | null",
+        "description": "encryption, encryption_label, commitment_binds, content_commitment (hex), envelope_len (bytes) and envelope_hex (the full envelope, up to 524,288 bytes). The envelope is public; only the recipient named at mint can decrypt it. null when the item does not exist or has no on-chain payload."
+      },
+      "example": {
+        "params": [
+          "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+          "1"
+        ],
+        "result": {
+          "encryption": 1,
+          "encryption_label": "acegf-hybrid-kem-v3",
+          "commitment_binds": 0,
+          "content_commitment": "cef81fcfb0f13ac23c43fca3e4c7ce1bd4dcb166bed2ffb7062e43825cb8f4a5",
+          "envelope_len": 2048,
+          "envelope_hex": "7b2276223a332c226b656d223a..."
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The collection id is not 32 bytes of hex, the token id is not a decimal integer, or the payload is a VA-DAR SA2 envelope, which this method does not serve (see ace_getVadarSa2Payload)."
+        }
+      ]
+    },
+    {
+      "name": "ace_getNftsByOwner",
+      "group": "nft",
+      "summary": "Lists the NFTs an account owns.",
+      "params": [
+        {
+          "name": "owner_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Owner account (ace1... or 32-byte hex)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "owner_idcom, count, and items, each with collection_id_hex and token_id (decimal string). Burned items and VA-DAR SA2 recovery items are not listed. Read each item with ace_getNft."
+      },
+      "example": {
+        "params": [
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw"
+        ],
+        "result": {
+          "owner_idcom": "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          "count": 2,
+          "items": [
+            {
+              "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+              "token_id": "0"
+            },
+            {
+              "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
+              "token_id": "1"
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The account is malformed."
+        }
+      ]
+    },
+    {
+      "name": "getLatestBlockhash",
+      "group": "solana",
+      "summary": "Returns the recent blockhash to put in a Solana transaction, and the last slot at which it is accepted.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "context.slot (the node's current slot) and value with blockhash (base58) and lastValidBlockHeight (the current slot plus 10). Differences from Solana: The blockhash is SHA-256(\"ACE-SOL-BLOCKHASH-V1\" || chain id || slot), not the hash of an ACE block, and it is valid for 10 slots instead of about 150 blocks on Solana. The method takes no parameters; a configuration object, if given, is accepted and ignored."
+      },
+      "example": {
+        "params": [],
+        "result": {
+          "context": {
+            "slot": 13048
+          },
+          "value": {
+            "blockhash": "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N",
+            "lastValidBlockHeight": 13058
+          }
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "sendTransaction",
+      "group": "solana",
+      "summary": "Submits a signed Solana transaction from the supported subset.",
+      "params": [
+        {
+          "name": "encoded_tx",
+          "type": "string",
+          "required": true,
+          "description": "Signed Solana transaction in wire format, encoded as base64 (default) or base58."
+        },
+        {
+          "name": "config",
+          "type": "object",
+          "required": false,
+          "description": "Only encoding is read (base64 or base58); other fields, such as skipPreflight or preflightCommitment, are ignored."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "The transaction's first signature (base58). The node verifies the signature, the blockhash and the sender's state before it admits the transaction; it does not wait for inclusion. Track it with getSignatureStatuses. Differences from Solana: Only the subset of transactions described in the group introduction is accepted. The sender pays the flat ACE fee of 20,000 base units from its ACE account instead of a Solana fee. A SystemProgram transfer moves native ACE: one lamport in the instruction is one ACE base unit (10^-9 ACE). The source must be the fee payer. The recipient is the ACE account mapped from the destination public key, so a SystemProgram transfer cannot pay an ace1 account directly. No preflight simulation runs; the config fields other than encoding have no effect."
+      },
+      "example": {
+        "params": [
+          "AVXo5X7UNzpuOmYzkZ+fqHDGiRLTSMlWlUCcZKzEV5CIKlrdvZa3/2GrJJfPrXgZqJbYDaGiOnP99tI/sRJfiwwBAAEDbUMR...",
+          {
+            "encoding": "base64"
+          }
+        ],
+        "result": "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The transaction does not decode, is larger than 1 MiB, uses an unsupported encoding or instruction, has an invalid signature, has an unknown or expired blockhash, was already used, its sender account does not exist on ACE, or the mempool refuses it."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        },
+        {
+          "code": -32603,
+          "when": "The mempool refuses the transaction for another internal reason."
+        }
+      ]
+    },
+    {
+      "name": "sendRawTransaction",
+      "group": "solana",
+      "summary": "Submits a signed Solana transaction from the supported subset. Same as sendTransaction.",
+      "params": [
+        {
+          "name": "encoded_tx",
+          "type": "string",
+          "required": true,
+          "description": "Signed Solana transaction in wire format, encoded as base64 (default) or base58."
+        },
+        {
+          "name": "config",
+          "type": "object",
+          "required": false,
+          "description": "Only encoding is read (base64 or base58); other fields, such as skipPreflight or preflightCommitment, are ignored."
+        }
+      ],
+      "result": {
+        "type": "string",
+        "description": "The transaction's first signature (base58). The node verifies the signature, the blockhash and the sender's state before it admits the transaction; it does not wait for inclusion. Track it with getSignatureStatuses. Differences from Solana: Only the subset of transactions described in the group introduction is accepted. The sender pays the flat ACE fee of 20,000 base units from its ACE account instead of a Solana fee. A SystemProgram transfer moves native ACE: one lamport in the instruction is one ACE base unit (10^-9 ACE). The source must be the fee payer. No preflight simulation runs; the config fields other than encoding have no effect."
+      },
+      "example": {
+        "params": [
+          "AVXo5X7UNzpuOmYzkZ+fqHDGiRLTSMlWlUCcZKzEV5CIKlrdvZa3/2GrJJfPrXgZqJbYDaGiOnP99tI/sRJfiwwBAAEDbUMR...",
+          {
+            "encoding": "base64"
+          }
+        ],
+        "result": "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The transaction does not decode, is larger than 1 MiB, uses an unsupported encoding or instruction, has an invalid signature, has an unknown or expired blockhash, was already used, its sender account does not exist on ACE, or the mempool refuses it."
+        },
+        {
+          "code": -32005,
+          "when": "The mempool is full or the node is overloaded."
+        }
+      ]
+    },
+    {
+      "name": "getBalance",
+      "group": "solana",
+      "summary": "Returns the native ACE balance of the ACE account mapped to a Solana public key.",
+      "params": [
+        {
+          "name": "pubkey",
+          "type": "string",
+          "required": true,
+          "description": "Solana public key (base58, 32 bytes)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "context.slot and value, the balance in ACE base units (10^-9 ACE). 0 for an account that does not exist. Differences from Solana: The balance is that of the ACE account SHA-256(\"ace-legacy-solana\" || public key), in ACE base units instead of lamports. The method takes one parameter; a configuration object, if given, is accepted and ignored."
+      },
+      "example": {
+        "params": [
+          "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+        ],
+        "result": {
+          "context": {
+            "slot": 13048
+          },
+          "value": 5000000000
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The public key is not base58 or does not decode to 32 bytes."
+        }
+      ]
+    },
+    {
+      "name": "getAccountInfo",
+      "group": "solana",
+      "summary": "Returns account information for a Solana public key: an ACE token account, an ACE token mint or the mapped native ACE account.",
+      "params": [
+        {
+          "name": "pubkey",
+          "type": "string",
+          "required": true,
+          "description": "Public key (base58, 32 bytes): a token account, a token mint id or a Solana wallet key."
+        },
+        {
+          "name": "config",
+          "type": "object",
+          "required": false,
+          "description": "Only encoding is read: base64 (default) or jsonParsed."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "context.slot and value. For a token account or a mint, value has the SPL Token layout (165 or 82 bytes) with owner set to the SPL Token program; with jsonParsed, data is parsed as account or mint. For a native account, value has lamports (the ACE balance in base units), empty data and the system program as owner. value is null when nothing exists at the key. Differences from Solana: Only token accounts, token mints and mapped native accounts are reported; programs and other accounts return null. rentEpoch is 0 because ACE has no rent. For a mint, mintAuthority and freezeAuthority are reported as null; read the authority with ace_getTokenMint. The base58 and base64+zstd encodings, dataSlice and commitment options are not supported."
+      },
+      "example": {
+        "params": [
+          "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          {
+            "encoding": "base64"
+          }
+        ],
+        "result": {
+          "context": {
+            "slot": 13048
+          },
+          "value": {
+            "data": [
+              "",
+              "base64"
+            ],
+            "executable": false,
+            "lamports": 5000000000,
+            "owner": "11111111111111111111111111111111",
+            "rentEpoch": 0,
+            "space": 0
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The public key is not base58 or does not decode to 32 bytes, the encoding is neither base64 nor jsonParsed, or a token account refers to an unknown mint."
+        }
+      ]
+    },
+    {
+      "name": "simulateTransaction",
+      "group": "solana",
+      "summary": "Executes a signed Solana transaction from the supported subset against a copy of the latest state, without submitting it.",
+      "params": [
+        {
+          "name": "encoded_tx",
+          "type": "string",
+          "required": true,
+          "description": "Signed Solana transaction in wire format, encoded as base64 (default) or base58."
+        },
+        {
+          "name": "config",
+          "type": "object",
+          "required": false,
+          "description": "Only encoding is read (base64 or base58)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "context.slot and value with err (null on success, otherwise the error message as a string), logs (one ACE summary line) and unitsConsumed (always 0). Differences from Solana: The transaction must be signed and carry a valid recent blockhash; sigVerify and replaceRecentBlockhash are not supported. The result has no accounts, returnData or compute-unit figures, and logs are ACE summaries, not program logs."
+      },
+      "example": {
+        "params": [
+          "AVXo5X7UNzpuOmYzkZ+fqHDGiRLTSMlWlUCcZKzEV5CIKlrdvZa3/2GrJJfPrXgZqJbYDaGiOnP99tI/sRJfiwwBAAEDbUMR..."
+        ],
+        "result": {
+          "context": {
+            "slot": 13048
+          },
+          "value": {
+            "err": null,
+            "logs": [
+              "ACE simulation: success=true, changes=3"
+            ],
+            "unitsConsumed": 0
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The transaction does not decode, uses an unsupported encoding or instruction, has an invalid signature, has an unknown or expired blockhash, was already used, or its sender account does not exist on ACE."
+        }
+      ]
+    },
+    {
+      "name": "getSignatureStatuses",
+      "group": "solana",
+      "summary": "Returns the status of Solana transactions, by their first signature.",
+      "params": [
+        {
+          "name": "signatures",
+          "type": "array",
+          "required": true,
+          "description": "Up to 256 transaction signatures (base58, 64 bytes each)."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "context.slot and value, one entry per signature in the same order: null when the transaction is not in the last 4,096 slots, otherwise slot, confirmations (null), err (null) and confirmationStatus (processed, confirmed for soft finality, finalized for hard finality). Differences from Solana: Only transactions submitted through sendTransaction or sendRawTransaction are found, and only within the last 4,096 slots; a configuration object, including searchTransactionHistory, is accepted and ignored. err is always null, also for a transaction that was included and failed. Read the outcome with ace_getTransactionReceipt."
+      },
+      "example": {
+        "params": [
+          [
+            "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"
+          ]
+        ],
+        "result": {
+          "context": {
+            "slot": 13048
+          },
+          "value": [
+            {
+              "slot": 13041,
+              "confirmations": null,
+              "err": null,
+              "confirmationStatus": "confirmed"
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "More than 256 signatures are given, or a signature is not base58 or does not decode to 64 bytes."
+        }
+      ]
+    }
+  ],
+  "ethereum_differences": [
+    "The native coin ACE is kept with 9 decimals on ACE and presented with 18 decimals to the EVM, as Ethereum wallets and contracts expect: 1 ACE base unit (10^-9 ACE) is 10^9 wei. eth_getBalance, transaction and call value, BALANCE, SELFBALANCE and msg.value are in wei. Native ACE methods (ace_getBalance and others) report base units. An amount of native ACE in the EVM must be a whole number of base units: a signed transaction whose value is not a multiple of 10^9 wei is refused, and a transaction or eth_call that would leave any balance that is not a multiple of 10^9 wei (for example a contract sending 1 wei) fails. Amounts are never rounded.",
+    "Every transaction pays a flat fee of 20,000 base units (0.00002 ACE) from the sender's balance. An EVM transaction also pays for gas at 1 base unit (1 gwei) per unit: its gas limit is charged before it runs and the unused gas is paid back afterwards, up to a fifth of the limit, so a transaction that uses at least four fifths of its limit pays for the gas it used. A gas limit of zero is refused, and a block holds at most 60,000,000 of declared gas. eth_gasPrice, baseFeePerGas and effectiveGasPrice report 1 gwei, eth_maxPriorityFeePerGas is zero, and the gas price fields of a transaction do not change its fee.",
+    "Only the latest state is kept. eth_getBalance, eth_getTransactionCount, eth_call, eth_estimateGas, eth_getCode and eth_getStorageAt accept an omitted block, latest or pending; any other block parameter, including a block number equal to the head, is refused with -32602.",
+    "In block queries, safe and finalized resolve to the latest stored block. Read finality with ace_getFinalityStatus.",
+    "The BLOCKHASH opcode returns SHA-256(\"ACE-BLOCK-HASH-V1\" || block number as 8 little-endian bytes). It is derived from the number alone, differs from the block hash that RPC methods report, and must not be used as a source of randomness.",
+    "The EXTCODEHASH opcode returns SHA-256 of a deployed contract's code, not keccak256.",
+    "Blob (type 3) and EIP-7702 (type 4) transactions are refused.",
+    "The node holds no keys: eth_accounts is empty, and eth_sign and eth_sendTransaction are not available. Sign in the wallet and submit with eth_sendRawTransaction.",
+    "The block number is the ACE slot number. Block fields that have no meaning on ACE (difficulty, nonce, uncles) are zero or empty.",
+    "Each EVM address is linked to an ACE account. The same account and balance are visible through ace_getAccount and ace_resolveAddress, and its nonce is shared by native and EVM transactions.",
+    "eth_getLogs spans at most 1,000 blocks per query and returns at most 10,000 logs; a query that matches more is refused with -32602. A filter that falls behind the node's event buffer is removed and reported as an error. A node holds blocks and receipts from its history floor (the earliest block from which it holds every block body and receipt) upward: eth_getLogs, eth_getFilterLogs and eth_getBlockReceipts refuse a block below the floor or a block whose receipts the node does not hold yet (while it replays stored blocks at startup), and eth_getLogs refuses a block hash the node does not hold, with -32602 and a message naming the block and the floor; a block number above the floor that has no block is an empty slot and has no logs. A block, receipt summary or history floor that the node cannot read or decode is reported with -32603, never treated as missing. The anchor block of an installed state snapshot was not executed on the node and has no receipts there, so eth_getBlockByNumber, eth_getBlockByHash and eth_feeHistory refuse it with -32602 instead of reporting its gasUsed, logsBloom and receiptsRoot. Filters expire after 5 minutes without a poll. Subscriptions require WebSocket.",
+    "eth_syncing is always false and net_listening is always true."
+  ],
+  "error_codes": [
+    {
+      "code": -32700,
+      "name": "Parse error",
+      "description": "The request body is not valid JSON."
+    },
+    {
+      "code": -32600,
+      "name": "Invalid request",
+      "description": "The body is not a valid JSON-RPC 2.0 request."
+    },
+    {
+      "code": -32601,
+      "name": "Method not found",
+      "description": "The method does not exist on this endpoint."
+    },
+    {
+      "code": -32602,
+      "name": "Invalid params",
+      "description": "A parameter is missing, malformed or out of range (invalid hex, wrong length, unsupported block parameter), or the mempool refused the transaction (stale nonce, nonce gap, duplicate). The message gives the reason."
+    },
+    {
+      "code": -32603,
+      "name": "Internal error",
+      "description": "The request was valid but could not be completed; the message gives the reason. A message that says the service is busy can be retried."
+    },
+    {
+      "code": -32001,
+      "name": "Not found",
+      "description": "The requested account or block does not exist."
+    },
+    {
+      "code": -32005,
+      "name": "Limit exceeded",
+      "description": "The node is busy or the mempool is full. Retry later."
+    },
+    {
+      "code": 3,
+      "name": "Execution reverted",
+      "description": "An EVM call reverted. data holds the revert data as hex; for Error(string) the message includes the reason."
+    }
+  ],
+  "being_enabled": [
+    {
+      "feature": "Private notes",
+      "methods": [
+        "ace_getPrivateNoteStatus",
+        "ace_getPrivateNoteRoot",
+        "ace_getPrivateNoteCommitment",
+        "ace_getPrivateNoteNullifierStatus",
+        "ace_getPrivateNoteMerklePath",
+        "ace_getPrivateNotesByHint",
+        "ace_getPrivateNoteEnvelopes",
+        "ace_simulatePrivateNote",
+        "ace_sendPrivateNoteTransaction",
+        "ace_sendPrivateNoteOp",
+        "ace_hfiPayPublishPrivateReceive",
+        "ace_hfiPayLookupPrivateReceive"
+      ]
+    },
+    {
+      "feature": "Bitcoin bridge, oBTC, BVM and BitVM",
+      "methods": [
+        "ace_getBtcHardFinalityCertificate",
+        "ace_getBtcPayoutFinalityCertificate",
+        "ace_getBitcoinTip",
+        "ace_getBitcoinHeader",
+        "ace_getBitcoinConfirmations",
+        "ace_isBitcoinDepositClaimed",
+        "ace_getBitcoinVault",
+        "ace_getBitcoinVaultUtxos",
+        "ace_getBitcoinHatchClaimability",
+        "ace_getBitcoinWithdrawal",
+        "ace_getBitcoinWithdrawalBatch",
+        "ace_getObtcProduct",
+        "ace_getObtcBalances",
+        "ace_getObtcBvmRepresentation",
+        "ace_getBvmUtxos",
+        "ace_getLatestBitcoinAnchor",
+        "ace_getBitcoinBridgeControls",
+        "ace_getBitcoinBalances",
+        "ace_planBitcoinDeposit",
+        "ace_planBitcoinAceTransfer",
+        "ace_planBitcoinActivateBvm",
+        "ace_planBitcoinBvmScriptRegistration",
+        "ace_planBitcoinClaim",
+        "ace_planBitcoinHatchClaim",
+        "ace_planBitcoinRedeemBvm",
+        "ace_planBitcoinWithdraw"
+      ]
+    }
+  ],
+  "not_public_on_mainnet": [
+    {
+      "reason": "HFI Pay: deferred at mainnet launch (no identifier verification service, claim relay or user interface)",
+      "methods": [
+        "ace_hfiPayCreateVerifiedQuote",
+        "ace_hfiPayRegisterRecipientWithBinding",
+        "ace_hfiPayIdentifierBound",
+        "ace_hfiPayGetIntent",
+        "ace_hfiPayPendingForIdentifier"
+      ]
+    },
+    {
+      "reason": "VA-DAR SA2 recovery envelopes stored as NFTs: the on-chain SA2 mint is disabled outside devnet builds",
+      "methods": [
+        "ace_buildNftMintUniqueVadarSa2",
+        "ace_getVadarSa2Payload"
+      ]
+    },
+    {
+      "reason": "AMM",
+      "methods": [
+        "ace_listAmmPools",
+        "ace_quoteAmmSwap"
+      ]
+    },
+    {
+      "reason": "ACE Liquid order book",
+      "methods": [
+        "ace_liquidGetMarket",
+        "ace_liquidBestBidAsk",
+        "ace_liquidGetOrder",
+        "ace_liquidGetBalance"
+      ]
+    },
+    {
+      "reason": "Faucet",
+      "methods": [
+        "ace_faucet",
+        "ace_faucetToken"
+      ]
+    },
+    {
+      "reason": "Founder, operator and relayer operations",
+      "methods": [
+        "ace_approveValidator",
+        "ace_registerTrustedIssuer",
+        "ace_approveIssuerApplication",
+        "ace_rejectIssuerApplication",
+        "ace_revokeTrustedIssuer",
+        "ace_setPrivateNoteControls",
+        "ace_admitPrivateAsset",
+        "ace_submitDeposit",
+        "ace_markWithdrawalCompleted",
+        "ace_schedulePrivateNoteVk",
+        "ace_buildRegisterKemKey"
+      ]
+    },
+    {
+      "reason": "Portal-only or testnet bootstrap services",
+      "methods": [
+        "ace_sendOtp",
+        "ace_verifyOtp",
+        "ace_putContactHandoff",
+        "ace_takeContactHandoff"
+      ]
+    },
+    {
+      "reason": "Debug and trace",
+      "methods": [
+        "debug_traceTransaction",
+        "trace_transaction"
+      ]
+    },
+    {
+      "reason": "Node diagnostics and validator onboarding",
+      "methods": [
+        "ace_getRpcCapabilities",
+        "ace_getPeers",
+        "ace_getPublicPeers",
+        "ace_getNodeContribution",
+        "ace_getTpsHistory",
+        "ace_getShardInfo",
+        "ace_getValidatorOnboarding",
+        "ace_checkValidatorCandidate"
+      ]
+    },
+    {
+      "reason": "Lists every built-in external chain, including chains without an open bridge on mainnet; ace_getExternalChain is published instead",
+      "methods": [
+        "ace_getExternalChains"
+      ]
+    },
+    {
+      "reason": "Always returns an error: withdrawals and refunds of HFI Pay intents are on-chain transactions",
+      "methods": [
+        "ace_hfiPayWithdraw",
+        "ace_hfiPayRefund"
+      ]
+    },
+    {
+      "reason": "VA-DAR discovery records, which are local to one node and not consensus state",
+      "methods": [
+        "ace_vadarLookup",
+        "ace_vadarRegister",
+        "ace_vadarUpdate"
+      ]
+    }
+  ],
+  "testnet": {
+    "title": "ACE Chain Testnet JSON-RPC",
+    "overview": [
+      "This is the public JSON-RPC endpoint of ACE Chain testnet. It serves the native ACE interface (ace_* methods) and an Ethereum-compatible interface (eth_*, net_* and web3_* methods) over HTTPS POST.",
+      "This page lists the methods published on mainnet; on the testnet, native addresses use the prefix acet1 and the network parameters below apply. The testnet also serves methods that are not public on mainnet.",
+      "Requests follow JSON-RPC 2.0. Parameters are positional unless noted otherwise."
+    ],
+    "network": {
+      "name": "ACE Chain Testnet",
+      "chain_id": 122766,
+      "chain_id_hex": "0x1df8e",
+      "native_currency": {
+        "name": "ACE",
+        "symbol": "ACE",
+        "decimals": 18
+      },
+      "address_prefix": "acet1",
+      "rpc_url": "https://testnet.acechain.io/rpc",
+      "home_url": "/rpc",
+      "docs_url": "/rpc-docs/docs.html",
+      "issuer_url": "/rpc-docs/issuer.html",
+      "portal_site": true
+    },
+    "wallet": [
+      "The wallet button at the upper right of this page opens a web wallet. It runs in this browser and sends its requests to this RPC address; the mnemonic and the passphrase do not leave the browser.",
+      "It creates a wallet or restores one from its mnemonic, shows native ACE and token balances with recent activity, holds private notes, and has the encrypted messages, contacts, encrypted storage and contact profile built on native NFTs. Private notes follow the state of the private-note pool: while the pool is closed, the wallet reports it as closed.",
+      "Wallets are stored separately for each website (browser origin). This page is served from the same website as the testnet Portal (testnet.acechain.io), so a wallet created in the Portal in this browser appears here as well. A wallet from another website is restored with Restore Existing and its mnemonic.",
+      "As on mainnet, HFI Pay (payments to an email address), email restore (VA-DAR), contact links and QR codes, and links to Portal pages are marked Phased Rollout in the wallet. The testnet has no faucet."
+    ]
+  }
+}

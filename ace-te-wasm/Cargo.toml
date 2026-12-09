@@ -1,0 +1,54 @@
+[package]
+name = "ace-te-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Wallet-side WASM build of ace-te: encrypted-lane envelope encryption for the RPC homepage embedded wallet"
+publish = false
+
+# Built standalone with wasm-pack (scripts/build-wasm.sh), like vendor/acegf-wallet; the
+# empty table keeps it out of the node workspace so the wasm build does not resolve it.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ace-te = { path = "../ace-te" }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
+# Committee verification (src/proof.rs): block header hashing and ML-DSA-44
+# verification of commit certificates. fips204 is the version the node verifies with
+# (ace-runtime, workspace Cargo.lock) and vendor/acegf-wallet vendors; verification needs no
+# RNG, so default features (default-rng) stay off.
+sha2 = { version = "0.10", default-features = false }
+fips204 = { version = "=0.4.6", default-features = false, features = ["ml-dsa-44"] }
+
+# The only randomness source is the `crypto.getRandomValues` import in src/wasm.rs; no RNG
+# crate is a dependency.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Same version as vendor/acegf-wallet, whose wasm-bindgen CLI wasm-pack already caches.
+wasm-bindgen = "=0.2.129"
+
+[package.metadata.wasm-pack.profile.release]
+# wasm-opt runs in scripts/build-wasm.sh with the system binaryen, as in vendor/acegf-wallet.
+wasm-opt = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = true
+panic = "abort"
+
+[dev-dependencies]
+# Cross-checks of src/proof.rs against the node's own BlockHeader::hash, precommit_sign_message
+# and ML-DSA-44 signing (tests/committee_proof.rs).
+ace-runtime = { path = "../ace-runtime" }
+ace-p2p = { path = "../ace-p2p" }
+# Cross-check of src/evm_call.rs against the node's canonical_evm_payload_from_raw
+# (tests/evm_call.rs); rlp encodes the signed calls it reads.
+ace-n-vm = { path = "../ace-n-vm" }
+rlp = "0.5"

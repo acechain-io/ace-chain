@@ -1,0 +1,13 @@
+# A mintable 6-decimal fungible asset for local end-to-end tests of the vault. Never publish this to a real network.
+[package]
+name = "TestUsdc"
+version = "0.1.0"
+authors = []
+
+[addresses]
+test_usdc = "_"
+
+[dependencies.AptosFramework]
+git = "https://github.com/aptos-labs/aptos-framework.git"
+rev = "mainnet"
+subdir = "aptos-framework"

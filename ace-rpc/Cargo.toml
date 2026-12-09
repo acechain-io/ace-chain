@@ -1,0 +1,65 @@
+[package]
+name = "ace-rpc"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "JSON-RPC API server for ACE Chain"
+
+[dependencies]
+ace-runtime = { workspace = true }
+ace-model = { workspace = true }
+ace-engine = { workspace = true }
+ace-mempool = { workspace = true }
+ace-p2p = { workspace = true }
+ace-n-vm = { workspace = true, default-features = false }
+ace-defi = { workspace = true }
+ace-btc-wallet = { path = "../ace-btc-wallet" }
+ace-liquid = { workspace = true }
+ace-hfi-pay = { workspace = true }
+ace-vadar = { workspace = true }
+ace-te = { path = "../ace-te" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+parking_lot = { workspace = true }
+metrics = { workspace = true }
+bincode = { workspace = true }
+bitcoin = "0.32"
+jsonrpsee = { version = "0.24", features = ["server", "macros"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors"] }
+http = "1"
+hyper = "1"
+revm = { workspace = true, features = ["optional_eip3607"] }
+# Raw tx format detection and parsing (EVM/Solana/Bitcoin)
+rlp = "0.5"
+tiny-keccak = { version = "2", features = ["keccak"] }
+k256 = { version = "0.13", features = ["ecdsa"] }
+# Solana Ed25519 signature verification
+ed25519-dalek = { workspace = true }
+bs58 = "0.5"
+base64 = "0.22"
+rand = "0.8"
+reqwest = { workspace = true, features = ["blocking"] }
+ark-bn254 = "0.4"
+
+[features]
+# Soft timings / testnet-oriented RPC helpers. Does NOT enable faucet or
+# OTP code-echo — those require the separate `faucet` feature.
+devnet = []
+# Dangerous operator methods (`ace_faucet`, OTP code echo). Must NOT be
+# enabled in public full-node images. Validator/portal builds may enable it
+# together with a non-empty ACE_FAUCET_TOKEN runtime gate.
+# Does not pull `devnet` (hardcoded OTP/attestor secrets stay cfg-gated).
+faucet = []
+persistence = ["ace-model/persistence", "ace-vadar/persistence"]
+stark = ["ace-runtime/stark", "ace-engine/stark"]
+
+[dev-dependencies]
+tempfile = "3"

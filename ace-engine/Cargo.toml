@@ -1,0 +1,41 @@
+[package]
+name = "ace-engine"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Transaction execution engine with state transitions for ACE Chain"
+
+[features]
+default = []
+test-utils = ["ace-runtime/test-utils", "ace-model/test-utils", "ace-runtime/devnet"]
+## Circle STARK verification inside consensus execution. Off by default: a
+## build without it keeps the fail-closed private-note gate and does not pull
+## the proving stack in.
+stark = ["dep:zk-ace", "dep:stwo", "ace-runtime/stark"]
+## Local denset only: honor ACE_PRIVATE_NOTE_OPEN_FOR_TEST at execution.
+devnet = []
+
+[dependencies]
+ace-runtime = { workspace = true }
+ace-model = { workspace = true }
+ace-private-note = { workspace = true, features = ["stark"] }
+sha2 = { workspace = true }
+sha3 = "0.10"
+k256 = { version = "0.13", features = ["ecdsa"] }
+ripemd = "0.1"
+serde = { workspace = true }
+bincode = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+hex = { workspace = true }
+rayon = { workspace = true }
+zk-ace = { package = "zk-ace", path = "../vendor/zk-ace", optional = true }
+stwo = { version = "2.2.0", features = ["prover"], optional = true }
+
+[dev-dependencies]
+# The crate's own tests use its test-utils helpers; dependents enable it only explicitly.
+ace-engine = { path = ".", features = ["test-utils"] }
+serde_json = { workspace = true }
+# Wallet prover, for the private-note wallet-to-consensus test.
+acegf = { package = "ace-gf", path = "../vendor/acegf-wallet", default-features = false, features = ["native-prove", "private-note-prove"] }

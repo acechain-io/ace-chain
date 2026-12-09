@@ -1,0 +1,44 @@
+{
+  "rpc_url": "https://api.devnet.solana.com",
+  "program_id": "FL3dUJEk5deEn334yvcofvRgMjhe4qgNnbSizDAPcWXb",
+  "governor_keypair": "~/.config/solana/id.json",
+  "multisig_governor": "6Uti9JbgriPvLXn8CB3a4JjffXNdBktnYbPq5L9ZZmBE",
+  "ace_chain_id": 122766,
+  "ace_genesis_hash": "6eb0fb897990b1b72b64cbcc0da80b9f1b3befb1dfa86a88b1a7fe501103d5aa",
+  "destination": "solana",
+  "rotation_delay_secs": 172800,
+  "hatch_delay_secs": 3600,
+  "unbond_delay_secs": 7200,
+  "escape_delay_secs": 31536000,
+  "committee": {
+    "epoch": 1,
+    "quorum_bps": 6667,
+    "validators": [
+      {
+        "ace_id": "94fecec57ab8dfbe5bbe7774eaf9d09db90abfe3be67b6e1caff4fde79c0300e",
+        "ed25519_pubkey": "03b50ff2a9566d0a36b6af110b8d9b42e8a1754216791e23167e69346ae72502",
+        "stake": 100
+      },
+      {
+        "ace_id": "ee5a157f608f6f633112e27aece09f404ff695c21e97029f8c4f8b9ad479cb81",
+        "ed25519_pubkey": "368cf6d06b2a84416a3bacb6665f8e9838688f0e0fa98a885c44eba3b2734f42",
+        "stake": 100
+      },
+      {
+        "ace_id": "33a3ceeae6a53e6ab946f56b5d7b7e2d6eb36c97a98b95317a3b057ca0082f4d",
+        "ed25519_pubkey": "a36bbfce4f3330d0116e7ea4ab5696320124b16207984627a64585e267a7aea3",
+        "stake": 100
+      }
+    ]
+  },
+  "tokens": [
+    {
+      "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "scale": 1
+    },
+    {
+      "mint": "So11111111111111111111111111111111111111112",
+      "scale": 1
+    }
+  ]
+}

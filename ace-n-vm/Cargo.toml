@@ -1,0 +1,52 @@
+[package]
+name = "ace-n-vm"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ACE Chain Tri-VM dispatcher — routes transactions to EVM, SVM, or ACE Native execution engines"
+
+[features]
+default = []
+# When disabled (e.g. production build), ACE precompiles/syscalls return Err so contracts revert.
+mock-precompile = []
+# Local/devnet only: allows ACE_ALLOW_ONCHAIN_SA2=1 to mint sealed SA2 on-chain.
+# Soft-timings / production images must NOT enable this feature.
+devnet = []
+
+[dependencies]
+ace-runtime = { workspace = true }
+ace-model = { workspace = true }
+ace-engine = { workspace = true }
+ace-mvm = { workspace = true, default-features = false }
+sha2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+hex = { workspace = true }
+revm = { workspace = true }
+rayon = { workspace = true }
+rlp = "0.5"
+tiny-keccak = "2"
+k256 = { version = "0.13", features = ["ecdsa", "schnorr"] }
+ripemd = "0.1"
+bitcoin = "0.32"
+# Solana Ed25519 signature verification
+ed25519-dalek = { workspace = true }
+bs58 = "0.5"
+parking_lot = { workspace = true }
+# Solana contract execution (SBPF). Interpreter-only: Apache-2.0/MIT dual
+# license allows embedding. Default `jit` feature is disabled for portable builds.
+solana-sbpf = { git = "https://github.com/anza-xyz/sbpf", tag = "v0.11.1", default-features = false }
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "scheduler_hot_path"
+harness = false
+
+[[bench]]
+name = "receive_policy_hot_path"
+harness = false
