@@ -5,7 +5,6 @@ This guide explains how the public full node image behaves after it starts.
 ## Image access
 
 The image is `acechain/ace-node` on Docker Hub. Pulling needs no login. Pin the digest the operator publishes.
-`pull.acechain.io/ace-node` serves the same image under the same digest.
 A full node needs no ACE identity and no approval: it generates its own P2P key under `/data` on first start.
 
 ```bash

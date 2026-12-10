@@ -14,7 +14,7 @@
 # live only in the data volume (validator.secrets): back up the volume.
 set -euo pipefail
 
-IMAGE="${ACE_IMAGE:-pull.acechain.io/ace-node:latest}"
+IMAGE="${ACE_IMAGE:-acechain/ace-node:latest}"
 NAME="${ACE_NAME:-ace-node}"
 DATA_VOL="${ACE_DATA_VOL:-ace-node-data}"
 RPC_PORT="${ACE_RPC_PORT:-18545}"

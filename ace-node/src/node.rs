@@ -16830,6 +16830,11 @@ fn assess_inbound_block<B: BlockStore>(
 
     // Look up the parent block by hash.
     let Some(parent_block) = store.get_block_by_hash(&block.header.parent_hash) else {
+        // Below a snapshot anchor this node keeps no history, so the block can never connect;
+        // requesting its parents only fetches more such blocks.
+        if store.history_floor().is_ok_and(|floor| slot < floor) {
+            return InboundBlockDecision::Reject;
+        }
         let start_slot = latest.saturating_add(1).min(slot.saturating_sub(1)).max(1);
         return InboundBlockDecision::RequestSync { start_slot };
     };
@@ -29505,6 +29510,23 @@ mod tests {
             decision,
             InboundBlockDecision::RequestSync { start_slot: 1 }
         );
+    }
+
+    #[test]
+    fn sync_rejects_unknown_parent_block_below_snapshot_history_floor() {
+        // After a snapshot jump, responses to earlier fast-sync requests still deliver blocks far
+        // below the anchor. Requesting their parents fed a self-sustaining loop of history requests.
+        let genesis_hash = [9u8; 32];
+        let engine = make_test_engine(genesis_hash, single_validator_set([0x11; 32]));
+        let mut store = InMemoryBlockStore::new();
+        store
+            .put_snapshot_anchor(make_block(1_000, [0x33; 32]), Vec::new())
+            .unwrap();
+        let block_store = Arc::new(RwLock::new(store));
+
+        let old = make_block(500, [0x44; 32]);
+        let decision = assess_inbound_block(&old, 1_010, &engine, &block_store, true, DEFAULT_CHAIN_ID);
+        assert_eq!(decision, InboundBlockDecision::Reject);
     }
 
     #[test]
