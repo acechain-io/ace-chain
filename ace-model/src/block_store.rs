@@ -340,6 +340,12 @@ pub trait BlockStore: Send + Sync {
     /// blocks below the anchor may be missing and the anchor was not executed here, so it has no receipts.
     /// An error means none of them was stored, as for `put_block`.
     fn put_snapshot_anchor(&mut self, block: Block, commit_certificate: Vec<u8>) -> Result<(), String>;
+    /// Delete stored blocks below `target`, with every per-slot row kept for them, and raise the history floor
+    /// past the deleted blocks in the same write. Stops once `budget` has passed after a deleted block (at least one
+    /// block is deleted), since a block's size, and so its cost, ranges from a few hundred bytes to megabytes.
+    /// Returns the new floor: `target` once no block below it remains, otherwise the slot of the first block still
+    /// held. `target` at or below the floor changes nothing. The caller keeps `target` at or below the latest slot.
+    fn prune_history_below(&mut self, target: u64, budget: std::time::Duration) -> Result<u64, String>;
     /// Slots in `from..=to`, ascending, of the stored blocks whose parent is stored and whose
     /// `next_committee_root` differs from the parent's: the committee changes that
     /// `ace_getCommitteeProof` can prove. This default
@@ -755,6 +761,21 @@ impl BlockStore for InMemoryBlockStore {
         Ok(())
     }
 
+    fn prune_history_below(&mut self, target: u64, budget: std::time::Duration) -> Result<u64, String> {
+        let started = std::time::Instant::now();
+        let mut deleted = false;
+        while let Some(slot) = self.first_block_slot_from(self.history_floor).filter(|slot| *slot < target) {
+            if deleted && started.elapsed() >= budget {
+                self.history_floor = slot;
+                return Ok(slot);
+            }
+            self.delete_block_by_slot(slot)?;
+            deleted = true;
+        }
+        self.history_floor = self.history_floor.max(target);
+        Ok(self.history_floor)
+    }
+
     fn committee_store(&self) -> Arc<dyn CommitteeStore> {
         Arc::clone(&self.committees) as Arc<dyn CommitteeStore>
     }
@@ -808,5 +829,28 @@ mod tests {
         store.set_finality_state(5, FinalityState::Soft);
         store.set_finality_state(5, FinalityState::Pending);
         assert_eq!(store.get_finality_state(5), Some(FinalityState::Soft));
+    }
+
+    /// Pruning deletes the blocks below the target in passes bounded by the time budget (one block each with no
+    /// budget) and raises the floor to the first block kept, then to the target; a target at or below the floor
+    /// changes nothing.
+    #[test]
+    fn prune_history_below_deletes_blocks_below_the_target_and_raises_the_floor() {
+        let mut store = InMemoryBlockStore::new();
+        for slot in [2u64, 3, 7, 9] {
+            store.put_block(empty_block(slot, slot * 500)).unwrap();
+            store.put_commit_certificate(slot, vec![slot as u8]);
+        }
+        let none = std::time::Duration::ZERO;
+        assert_eq!(store.prune_history_below(9, none).unwrap(), 3);
+        assert!(store.get_block_by_slot(2).is_none());
+        assert!(store.get_commit_certificate(2).is_none());
+        assert!(store.get_block_by_slot(3).is_some());
+        assert_eq!(store.prune_history_below(9, none).unwrap(), 7);
+        assert_eq!(store.prune_history_below(9, std::time::Duration::from_secs(60)).unwrap(), 9);
+        assert!(store.get_block_by_slot(7).is_none());
+        assert!(store.get_block_by_slot(9).is_some());
+        assert_eq!(store.prune_history_below(5, none).unwrap(), 9);
+        assert_eq!(store.history_floor().unwrap(), 9);
     }
 }

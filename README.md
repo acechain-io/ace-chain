@@ -51,6 +51,10 @@ To become a validator, run `./deploy/join/join.sh --validator`, then open a
 issue with the `id_com` and `peer_id` from the `application` object the script prints when it finishes. Applications
 are reviewed by hand; once the founder approves the seat, the waiting node restarts itself as a validator.
 
+The node started by `join.sh` keeps seven days of block history and deletes older blocks and certificates; set
+`ACE_HISTORY_RETENTION_SLOTS=0` before running it to keep every block. See
+[History Retention](docs/FULL_NODE_OPERATION.md#history-retention).
+
 See [Validator Admission](docs/VALIDATOR_ADMISSION.md) for what the script does. To run the image by hand instead,
 build it from this repository. The `mev-ace-core` crate is a git dependency on the public MEV-ACE repository
 (`https://github.com/acechain-io/mev-ace`), pinned to a commit in [`Cargo.toml`](Cargo.toml); `cargo` and the Docker

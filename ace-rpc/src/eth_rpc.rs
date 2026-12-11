@@ -257,6 +257,18 @@ fn history_floor<B: BlockStore>(shared: &RpcState<B>) -> Result<u64, RpcError> {
     Ok(blocks.max(shared.tx_receipt_store.read().history_floor()))
 }
 
+/// Refuses a query by height below the block store's history floor, where this node no longer holds the block
+/// or its certificates (pruned, or before an installed snapshot), instead of answering as if none existed.
+pub(crate) fn require_block_history<B: BlockStore + ?Sized>(store: &B, slot: u64) -> Result<(), RpcError> {
+    let floor = store.history_floor().map_err(RpcError::ServerError)?;
+    if slot < floor {
+        return Err(RpcError::InvalidParameter(format!(
+            "history of block {slot} is not available on this node (history floor: block {floor})"
+        )));
+    }
+    Ok(())
+}
+
 /// The stored blocks of `from..=to` and the receipt store to answer from, when this node holds the history
 /// of every slot in the range, the one coverage rule of the history queries: no slot is below the history
 /// floor of the block store or of the receipt store, and every stored block has all its receipts (a block

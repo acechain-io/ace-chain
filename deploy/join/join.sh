@@ -12,6 +12,10 @@
 # in the data volume; the password and the identity words shown on first start are
 # both needed to recover it. A validator's signing seed and KEM root are random and
 # live only in the data volume (validator.secrets): back up the volume.
+#
+# The node keeps the last ACE_HISTORY_RETENTION_SLOTS slots of blocks and certificates
+# (default 1209600, seven days of 500 ms slots) and deletes older history; 0 keeps every
+# block (an archive node). Values from 1 to 172799 are refused.
 set -euo pipefail
 
 IMAGE="${ACE_IMAGE:-acechain/ace-node:latest}"
@@ -21,6 +25,7 @@ RPC_PORT="${ACE_RPC_PORT:-18545}"
 P2P_PORT="${ACE_P2P_PORT:-31333}"
 PORTAL="${ACE_PORTAL:-https://testnet.acechain.io}"
 ENV_FILE="${ACE_ENV_FILE:-$HOME/.ace-node/$NAME.env}"
+HISTORY_RETENTION_SLOTS="${ACE_HISTORY_RETENTION_SLOTS:-1209600}"
 
 VALIDATOR=0
 PUBLIC_RPC=0
@@ -77,6 +82,7 @@ echo "==> Starting $NAME"
 docker run -d --name "$NAME" --restart unless-stopped \
     "${RPC_PUBLISH[@]}" -p "$P2P_PORT:31333" \
     -v "$DATA_VOL:/data" --env-file "$ENV_FILE" ${RPC_ENV[@]+"${RPC_ENV[@]}"} \
+    -e ACE_HISTORY_RETENTION_SLOTS="$HISTORY_RETENTION_SLOTS" \
     "$IMAGE" "${NODE_ARGS[@]}" >/dev/null
 
 echo "==> Waiting for the node RPC on 127.0.0.1:$RPC_PORT"

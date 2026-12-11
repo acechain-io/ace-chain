@@ -69,6 +69,31 @@ docker run -d --name ace-node \
 
 Removing the container does not delete synced data. Removing the volume resets the node.
 
+## History Retention
+
+Every block stores its commit certificate and finality certificates, which are post-quantum (ML-DSA-44) signatures
+of the validators. With three validators and 500 ms blocks this adds about 3 GB a day even when blocks carry no
+transactions, and the amount grows with the number of validators.
+
+`ACE_HISTORY_RETENTION_SLOTS` bounds it. The node keeps the blocks and certificates of the last that many slots
+behind the latest block and deletes older history once an hour; queries for heights below the deleted
+range return an error that names the node's history floor. The node never deletes blocks above the height of its
+saved state, which it needs to restart.
+
+| Value | Behaviour |
+|---|---|
+| unset or `0` | Archive: every block is kept |
+| `172800` or more | Keep that many slots (`172800` is one day, `1209600` seven days) |
+| `1` to `172799` | The node refuses to start |
+
+`deploy/join/join.sh` sets `1209600` (seven days) unless `ACE_HISTORY_RETENTION_SLOTS` is set when it runs. Running
+the image by hand without the variable keeps every block. Freed space returns to the disk as RocksDB compacts the
+database, which can lag the deletion by a while.
+
+A pruned node still syncs, serves recent blocks and state snapshots to new nodes, and can be a validator. Wallet
+history scans, committee proofs from old heights and Bitcoin bridge claims need the full history: point them at an
+archive node.
+
 ## Public Registration
 
 Set `ACE_PUBLIC_NODE_REGISTRY_URL` to register the node with the portal registry:

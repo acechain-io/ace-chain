@@ -572,6 +572,36 @@ impl BlockStore for RocksDbBlockStore {
         self.write_block(block, None, Some(floor), Some(commit_certificate), false)
     }
 
+    fn prune_history_below(&mut self, target: u64, budget: std::time::Duration) -> Result<u64, String> {
+        let floor = self.history_floor()?;
+        if target <= floor {
+            return Ok(floor);
+        }
+        let cf_meta = self
+            .db
+            .cf_handle(CF_META)
+            .ok_or_else(|| format!("prune_history_below: missing column family '{CF_META}'"))?;
+        let mut batch = WriteBatch::default();
+        let started = std::time::Instant::now();
+        let mut new_floor = target;
+        let mut deleted = false;
+        let mut next = floor;
+        while let Some(slot) = self.first_block_slot_from(next).filter(|slot| *slot < target) {
+            if deleted && started.elapsed() >= budget {
+                new_floor = slot;
+                break;
+            }
+            self.stage_block_delete(&mut batch, slot)?;
+            deleted = true;
+            next = slot + 1;
+        }
+        batch.put_cf(&cf_meta, META_HISTORY_FLOOR, new_floor.to_be_bytes());
+        self.db
+            .write(batch)
+            .map_err(|e| format!("prune_history_below: WriteBatch failed below slot {new_floor}: {e}"))?;
+        Ok(new_floor)
+    }
+
     fn committee_change_slots(&self, from: u64, to: u64) -> Result<Vec<u64>, String> {
         let cf = self
             .db
@@ -1702,5 +1732,126 @@ mod tests {
         assert_eq!(store.get_envelope_record(&[2; 32]).unwrap(), Some(b"two".to_vec()));
         store.prune_envelope_records_before(200).unwrap();
         assert_eq!(store.get_envelope_record(&[2; 32]).unwrap(), Some(b"two".to_vec()));
+    }
+
+    /// Pruning deletes every per-slot row of the blocks below the target, keeps the rows at and above it, and
+    /// raises the history floor in the same write; the floor survives reopening the database.
+    #[test]
+    fn prune_history_below_deletes_every_row_below_the_target_and_raises_the_floor() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("blocks");
+        let domain = [0xD1; 32];
+        let hashes: Vec<[u8; 32]> = (1..=5).map(|slot| make_test_block(slot).hash()).collect();
+        {
+            let mut store = RocksDbBlockStore::open(&path).unwrap();
+            for slot in 1..=5u64 {
+                store
+                    .put_block_with_receipt_summary(make_test_block(slot), vec![slot as u8; 3], Some(vec![slot as u8; 9]))
+                    .unwrap();
+                let cert = FinalityCertificate {
+                    block_hash: hashes[slot as usize - 1],
+                    slot,
+                    proof: ace_runtime::types::finality::ZkProof { data: vec![1] },
+                    id_com_commitment: [8; 32],
+                    proof_mode: ace_runtime::types::finality::FinalityProofMode::StarkV1,
+                    statement_root: [9; 32],
+                    tx_count: 0,
+                };
+                store.put_block_finality(slot, FinalityState::Hard, Some(cert), None).unwrap();
+                store.put_btc_hard_finality_cert(BtcHardFinalityCertificate {
+                    chain_id: 1,
+                    height: slot,
+                    block_hash: hashes[slot as usize - 1],
+                    runtime_finality_certificate_hash: [2; 32],
+                    validators: vec![],
+                    attestations: vec![],
+                });
+                store.put_phase_b_finality_cert(PhaseBFinalityCertificate {
+                    ace_chain_id: 1,
+                    destination_domain: domain,
+                    epoch: 1,
+                    height: slot,
+                    block_hash: hashes[slot as usize - 1],
+                    state_root: [4; 32],
+                    withdrawals_root: [5; 32],
+                    scheme: ace_runtime::types::finality::PhaseBSigScheme::Ed25519,
+                    validators: vec![],
+                    attestations: vec![],
+                    deposits_root: [6; 32],
+                    ace_genesis_hash: [0u8; 32],
+                    vault_id: [0u8; 32],
+                    ace_timestamp_ms: 0,
+                });
+                store.put_phase_b_withdrawals_checkpoint(PhaseBWithdrawalsCheckpoint {
+                    height: slot,
+                    block_hash: hashes[slot as usize - 1],
+                    state_root: [4; 32],
+                    roots: vec![(domain, [5; 32], 1)],
+                    deposit_roots: vec![],
+                    parent_height: None,
+                });
+                let cf_pn = store.db.cf_handle(CF_PRIVATE_NOTE_SLOTS).unwrap();
+                store.db.put_cf(&cf_pn, RocksDbBlockStore::slot_key(slot), []).unwrap();
+            }
+
+            // Below the floor nothing changes.
+            let budget = std::time::Duration::from_secs(60);
+            assert_eq!(store.prune_history_below(0, budget).unwrap(), 0);
+            assert_eq!(store.prune_history_below(4, budget).unwrap(), 4);
+            assert_eq!(store.prune_history_below(3, budget).unwrap(), 4);
+        }
+        let store = RocksDbBlockStore::open(&path).unwrap();
+        assert_eq!(store.history_floor().unwrap(), 4);
+        assert_eq!(store.latest_slot(), 5);
+        let cf_pn = store.db.cf_handle(CF_PRIVATE_NOTE_SLOTS).unwrap();
+        for slot in 1..=5u64 {
+            let held = slot >= 4;
+            let hash = hashes[slot as usize - 1];
+            assert_eq!(store.get_block_by_slot(slot).is_some(), held, "block {slot}");
+            assert_eq!(store.get_block_by_hash(&hash).is_some(), held, "hash index {slot}");
+            assert_eq!(store.get_finality_cert(slot).is_some(), held, "finality cert {slot}");
+            assert_eq!(store.get_finality_state(slot).is_some(), held, "finality state {slot}");
+            assert_eq!(store.get_btc_hard_finality_cert(slot).is_some(), held, "BTC cert {slot}");
+            assert_eq!(store.get_commit_certificate(slot).is_some(), held, "commit cert {slot}");
+            assert_eq!(store.get_receipt_summary(slot).unwrap().is_some(), held, "receipt summary {slot}");
+            assert_eq!(store.get_phase_b_finality_cert(&domain, slot).is_some(), held, "Phase B cert {slot}");
+            assert_eq!(
+                store.get_phase_b_withdrawals_checkpoint(slot).is_some(),
+                held,
+                "withdrawals checkpoint {slot}"
+            );
+            assert_eq!(
+                store.db.get_cf(&cf_pn, RocksDbBlockStore::slot_key(slot)).unwrap().is_some(),
+                held,
+                "private note slot {slot}"
+            );
+        }
+        let cf_index = store.db.cf_handle(CF_PHASE_B_FINALITY_BY_HEIGHT).unwrap();
+        let index_rows: Vec<u64> = store
+            .db
+            .iterator_cf(&cf_index, IteratorMode::Start)
+            .map(|item| u64::from_be_bytes(item.unwrap().0[..8].try_into().unwrap()))
+            .collect();
+        assert_eq!(index_rows, vec![4, 5]);
+    }
+
+    /// A pass ends once its time budget has passed (after one block with no budget) and stops the floor at the
+    /// first block it keeps, so every block from the floor up is still held.
+    #[test]
+    fn prune_history_below_stops_the_floor_at_the_first_block_it_keeps() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = RocksDbBlockStore::open(tmp.path().join("blocks")).unwrap();
+        for slot in [2u64, 3, 7, 9] {
+            store.put_block(make_test_block(slot)).unwrap();
+        }
+        let none = std::time::Duration::ZERO;
+        assert_eq!(store.prune_history_below(9, none).unwrap(), 3);
+        assert!(store.get_block_by_slot(2).is_none());
+        assert!(store.get_block_by_slot(3).is_some());
+        assert_eq!(store.prune_history_below(9, none).unwrap(), 7);
+        assert_eq!(store.prune_history_below(9, std::time::Duration::from_secs(60)).unwrap(), 9);
+        assert!(store.get_block_by_slot(7).is_none());
+        assert!(store.get_block_by_slot(9).is_some());
+        assert_eq!(store.history_floor().unwrap(), 9);
     }
 }

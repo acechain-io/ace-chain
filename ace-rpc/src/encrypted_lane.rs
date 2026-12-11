@@ -414,6 +414,7 @@ pub fn committee_proof<B: BlockStore + ?Sized>(
     from_height: u64,
 ) -> Result<RpcCommitteeProof, RpcError> {
     let p = provider(p)?;
+    crate::eth_rpc::require_block_history(&*store.read(), from_height)?;
     let (head_header, head_parent, head_cert) = proof_head(&*store.read(), from_height)?;
 
     let heights = p
@@ -685,6 +686,23 @@ mod tests {
         }
 
         assert!(matches!(committee_proof(&store, Some(&lane), 6), Err(RpcError::InvalidParameter(_))));
+    }
+
+    /// Below the history floor the changes are no longer stored; the proof used to fail on the first missing
+    /// block with a server error instead of saying the history is not held.
+    #[test]
+    fn committee_proof_below_the_history_floor_is_refused() {
+        use ace_model::block_store::BlockStore as _;
+        let (a, b) = (committee(10, 3), committee(20, 4));
+        let roots = [a.root(), a.root(), b.root(), b.root(), b.root()];
+        let store = RwLock::new(chain(&roots, &[]));
+        let lane = MockLane { committees: vec![a, b], changes: vec![2], ..Default::default() };
+        assert_eq!(store.write().prune_history_below(3, std::time::Duration::from_secs(60)).unwrap(), 3);
+        let Err(RpcError::InvalidParameter(message)) = committee_proof(&store, Some(&lane), 1) else {
+            panic!("a proof from below the floor must be refused");
+        };
+        assert!(message.contains("history floor: block 3"), "{message}");
+        assert!(committee_proof(&store, Some(&lane), 3).is_ok());
     }
 
     #[test]

@@ -2299,6 +2299,7 @@ fn collect_private_note_records<B: BlockStore + Send + Sync + 'static>(
 
     let slots = {
         let store = shared.block_store.read();
+        crate::eth_rpc::require_block_history(&*store, start)?;
         store.private_note_slots_from(start, PRIVATE_NOTE_SLOTS_PER_PAGE)
     };
     // Fewer slots than the budget means the index has nothing further.
@@ -3015,11 +3016,9 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         &self,
         slot: u64,
     ) -> RpcResult<Option<BtcHardFinalityCertificate>> {
-        Ok(self
-            .shared
-            .block_store
-            .read()
-            .get_btc_hard_finality_cert(slot))
+        let store = self.shared.block_store.read();
+        crate::eth_rpc::require_block_history(&*store, slot)?;
+        Ok(store.get_btc_hard_finality_cert(slot))
     }
 
     fn get_btc_payout_finality_certificate(
@@ -3827,7 +3826,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         let domain = self.phase_b_destination_domain(&destination)?;
         let store = self.shared.block_store.read();
         let height = match height {
-            Some(height) => height,
+            Some(height) => {
+                crate::eth_rpc::require_block_history(&*store, height)?;
+                height
+            }
             None => phase_b_hard_final_attest_height(&*store)?,
         };
         Ok(store.get_phase_b_finality_cert(&domain, height))
@@ -9092,6 +9094,26 @@ mod tests {
             "only the private-note transactions may produce records"
         );
         assert!(page.iter().all(|record| record.slot == 1));
+    }
+
+    /// Queries by height below the history floor used to answer as if nothing existed there (no certificate, no
+    /// note); after pruning they must say the history is not held.
+    #[test]
+    fn queries_below_the_history_floor_are_refused() {
+        use ace_model::block_store::BlockStore as _;
+        let state = Arc::new(RwLock::new(ShardedState::new()));
+        let mut store = InMemoryBlockStore::new();
+        for slot in 1..=5u64 {
+            store.put_block(make_test_block(slot)).unwrap();
+        }
+        assert_eq!(store.prune_history_below(4, std::time::Duration::from_secs(60)).unwrap(), 4);
+        let rpc = private_note_rpc_harness(state, store);
+
+        let refused = |error: jsonrpsee::types::ErrorObjectOwned| error.message().contains("history floor: block 4");
+        assert!(refused(rpc.get_btc_hard_finality_certificate(3).unwrap_err()));
+        assert!(rpc.get_btc_hard_finality_certificate(4).unwrap().is_none());
+        assert!(refused(rpc.get_private_note_envelopes(Some(1), Some(100), None).unwrap_err()));
+        assert!(rpc.get_private_note_envelopes(Some(4), Some(100), None).is_ok());
     }
 
     #[test]

@@ -2967,6 +2967,7 @@ impl Node {
         crate::phase_b_attestor::set_ace_genesis_hash(genesis_hash);
         // Checked before anything changes or persists the state: a refused start returns here and keeps
         // the persisted checkpoint as it is, since the final persist below is never reached.
+        let history_retention = history_retention_slots(std::env::var("ACE_HISTORY_RETENTION_SLOTS").ok().as_deref())?;
         let state_height =
             verified_state_height(&persistence, &block_store, state.compute_root(), genesis_start_root)?;
         let mut state = state;
@@ -2984,6 +2985,12 @@ impl Node {
         apply_private_note_startup_policy(&mut state, &self.config)?;
         let state = Arc::new(RwLock::new(state));
         let block_store = Arc::new(RwLock::new(block_store));
+        #[cfg(feature = "persistence")]
+        if let (Some(retention), Some(state_db)) = (history_retention, &persistence.state_db) {
+            spawn_history_pruning(&block_store, Arc::clone(state_db), retention);
+        }
+        #[cfg(not(feature = "persistence"))]
+        let _ = history_retention;
         let current_slot = Arc::new(AtomicU64::new(
             block_store.read().latest_slot().saturating_add(1),
         ));
@@ -19174,15 +19181,19 @@ struct BtcHardFinalityCursor {
 impl BtcHardFinalityCursor {
     /// Bitcoin claims look up the certificate at one exact height, so every height without one is attested after a
     /// restart. Finding them reads every stored certificate (about 7 GB at height 462,000), which kept the consensus
-    /// loop reading the disk for minutes (2026-12-01); a thread of its own does it.
+    /// loop reading the disk for minutes (2026-12-01); a thread of its own does it. Heights below the history floor
+    /// have no block here (pruned, or before an installed snapshot) and cannot be attested, so the walk starts there.
     fn start<B: BlockStore + 'static>(block_store: &Arc<RwLock<B>>) -> Self {
-        let latest = block_store.read().latest_slot();
+        let (floor, latest) = {
+            let store = block_store.read();
+            (store.history_floor().unwrap_or(0), store.latest_slot())
+        };
         let (missing_tx, missing) = std::sync::mpsc::sync_channel(ATTESTATION_HEIGHTS_PER_PASS as usize);
         let block_store = Arc::downgrade(block_store);
         std::thread::Builder::new()
             .name("btc-cert-check".into())
             .spawn(move || {
-                for height in 1..=latest {
+                for height in floor.max(1)..=latest {
                     let Some(block_store) = block_store.upgrade() else {
                         return;
                     };
@@ -19196,6 +19207,73 @@ impl BtcHardFinalityCursor {
             .expect("spawn the BTC certificate check thread");
         Self { missing, held: None, next_height: latest.saturating_add(1) }
     }
+}
+
+/// Least `ACE_HISTORY_RETENTION_SLOTS` a node accepts: one day of 500 ms slots
+/// (docs/plans/FULL_NODE_HISTORY_PRUNING_zh.md, decision 3).
+const MIN_HISTORY_RETENTION_SLOTS: u64 = 172_800;
+/// Time between pruning passes.
+const HISTORY_PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
+/// Time one pruning batch may hold the block store's write lock, which consensus waits on. A count of blocks cannot
+/// bound it: a block of about 1.9 MB (a load-test block) takes about 5.5 ms to delete, an empty one about 8 µs.
+const HISTORY_PRUNE_BATCH_BUDGET: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// The slots of history to keep, from `ACE_HISTORY_RETENTION_SLOTS`: `None` when unset or 0 (an archive node
+/// keeps every block). A value below [`MIN_HISTORY_RETENTION_SLOTS`] refuses the start.
+fn history_retention_slots(raw: Option<&str>) -> anyhow::Result<Option<u64>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let slots: u64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("ACE_HISTORY_RETENTION_SLOTS must be a number of slots, got '{raw}'"))?;
+    match slots {
+        0 => Ok(None),
+        slots if slots < MIN_HISTORY_RETENTION_SLOTS => anyhow::bail!(
+            "ACE_HISTORY_RETENTION_SLOTS is {slots}; it must be 0 (keep every block) or at least {MIN_HISTORY_RETENTION_SLOTS}"
+        ),
+        slots => Ok(Some(slots)),
+    }
+}
+
+/// Every [`HISTORY_PRUNE_INTERVAL`], deletes the history older than `retention` slots below the latest slot, never
+/// above the height of the persisted state, from which a restart replays the stored blocks. Runs on a
+/// thread of its own and holds the write lock for one batch at a time, so the consensus loop never walks the disk.
+#[cfg(feature = "persistence")]
+fn spawn_history_pruning<B: BlockStore + 'static>(
+    block_store: &Arc<RwLock<B>>,
+    state_db: Arc<RwLock<ace_model::RocksDbStateDB>>,
+    retention: u64,
+) {
+    let block_store = Arc::downgrade(block_store);
+    std::thread::Builder::new()
+        .name("history-prune".into())
+        .spawn(move || loop {
+            let Some(store) = block_store.upgrade() else {
+                return;
+            };
+            let latest = store.read().latest_slot();
+            if let Some(state_height) = state_db.read().persisted_state_height() {
+                let target = latest.saturating_sub(retention).min(state_height);
+                loop {
+                    match store.write().prune_history_below(target, HISTORY_PRUNE_BATCH_BUDGET) {
+                        Ok(floor) if floor < target => {}
+                        Ok(floor) => {
+                            tracing::info!(floor, retention, "history pruned below the floor");
+                            break;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, target, "history pruning failed; retrying next pass");
+                            break;
+                        }
+                    }
+                }
+            }
+            drop(store);
+            std::thread::sleep(HISTORY_PRUNE_INTERVAL);
+        })
+        .expect("spawn the history pruning thread");
 }
 
 /// Where a Phase B attestation cursor starts: the tip (2026-11-18). Relayers and the Portal only ask for the
@@ -19246,14 +19324,16 @@ fn maybe_emit_btc_hard_finality_attestation<B: BlockStore>(
         return;
     }
     let latest = block_store.read().latest_slot();
-    // Whether `height` is done: it has a certificate, or its attestation was sent.
+    // Whether `height` is done: it has a certificate, its attestation was sent, or it is below the history floor,
+    // where this node no longer holds the block (pruned after the height was queued) and can never attest it.
     let mut attest = |height: u64| {
-        if block_store
-            .read()
-            .get_btc_hard_finality_cert(height)
-            .is_some()
         {
-            return true;
+            let store = block_store.read();
+            if store.history_floor().is_ok_and(|floor| height < floor)
+                || store.get_btc_hard_finality_cert(height).is_some()
+            {
+                return true;
+            }
         }
         let (Some(header), Some(runtime_cert), Some(FinalityState::Hard)) = ({
             let store = block_store.read();
@@ -21756,6 +21836,79 @@ mod tests {
         assert!(cursor.missing.recv().is_err(), "the thread ends after the last stored height");
     }
 
+    #[test]
+    fn history_retention_slots_is_off_by_default_and_refuses_less_than_a_day() {
+        assert_eq!(super::history_retention_slots(None).unwrap(), None);
+        assert_eq!(super::history_retention_slots(Some("0")).unwrap(), None);
+        assert_eq!(super::history_retention_slots(Some("172800")).unwrap(), Some(172_800));
+        assert_eq!(super::history_retention_slots(Some("1209600")).unwrap(), Some(1_209_600));
+        assert!(super::history_retention_slots(Some("1")).is_err());
+        assert!(super::history_retention_slots(Some("172799")).is_err());
+        assert!(super::history_retention_slots(Some("seven days")).is_err());
+    }
+
+    /// A queued height pruned before it could be attested used to stay held forever, so no later missing height
+    /// was attested until a restart.
+    #[test]
+    fn btc_hard_finality_backlog_moves_past_a_pruned_held_height() {
+        let genesis_hash = [0x71; 32];
+        let (validator_set, signing_key) = signing_validator_set([0x72; 32], [0x73; 32]);
+        let engine = make_test_engine(genesis_hash, validator_set);
+        let mut store = InMemoryBlockStore::new();
+        let mut parent = genesis_hash;
+        for slot in 1..=5 {
+            let block = make_block(slot, parent);
+            parent = block.hash();
+            store.put_block(block).unwrap();
+        }
+        let block_store = Arc::new(RwLock::new(store));
+        let (network_tx, _network_rx) = tokio::sync::mpsc::channel(64);
+        let (missing_tx, missing) = std::sync::mpsc::sync_channel(8);
+        for height in [2, 3] {
+            missing_tx.send(height).unwrap();
+        }
+        drop(missing_tx);
+        let mut cursor = super::BtcHardFinalityCursor { missing, held: None, next_height: 6 };
+        let mut pending = std::collections::HashMap::new();
+        let mut pass = |cursor: &mut super::BtcHardFinalityCursor| {
+            maybe_emit_btc_hard_finality_attestation(
+                &engine,
+                &signing_key,
+                &block_store,
+                &network_tx,
+                7,
+                cursor,
+                &mut pending,
+                None,
+            );
+        };
+        // Height 2 is not final, so it is held.
+        pass(&mut cursor);
+        assert_eq!(cursor.held, Some(2));
+        assert_eq!(block_store.write().prune_history_below(3, std::time::Duration::from_secs(60)).unwrap(), 3);
+        pass(&mut cursor);
+        assert_eq!(cursor.held, Some(3), "the pruned height is done and the next missing height is tried");
+    }
+
+    /// The startup walk used to begin at height 1, so after pruning every height below the history floor was
+    /// reported missing although it has no block to attest.
+    #[test]
+    fn btc_hard_finality_cursor_starts_at_the_history_floor() {
+        let mut store = InMemoryBlockStore::new();
+        let mut parent = [0x61; 32];
+        for slot in 1..=5 {
+            let block = make_block(slot, parent);
+            parent = block.hash();
+            store.put_block(block).unwrap();
+        }
+        assert_eq!(store.prune_history_below(4, std::time::Duration::from_secs(60)).unwrap(), 4);
+        let block_store = Arc::new(RwLock::new(store));
+        let cursor = super::BtcHardFinalityCursor::start(&block_store);
+        let missing: Vec<u64> = cursor.missing.iter().collect();
+        assert_eq!(missing, vec![4, 5]);
+        assert_eq!(cursor.next_height, 6);
+    }
+
     /// One pass used to walk the whole chain, which held the consensus loop for
     /// minutes on a long chain.
     #[test]
@@ -23925,6 +24078,9 @@ mod tests {
         }
         fn put_snapshot_anchor(&mut self, block: Block, commit_certificate: Vec<u8>) -> Result<(), String> {
             self.inner.put_snapshot_anchor(block, commit_certificate)
+        }
+        fn prune_history_below(&mut self, target: u64, budget: std::time::Duration) -> Result<u64, String> {
+            self.inner.prune_history_below(target, budget)
         }
         fn committee_store(&self) -> Arc<dyn ace_model::block_store::CommitteeStore> {
             self.inner.committee_store()
