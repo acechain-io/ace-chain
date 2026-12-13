@@ -1,6 +1,6 @@
 {
   "name": "@acechain/ace-graph",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "ACE thin graph protocol: document and edge payload builders, deterministic ids, built-in schemas and relations.",
   "license": "Apache-2.0",
   "type": "module",
