@@ -352,7 +352,7 @@ fn sbpf_invoke_unknown_program_fails_closed() {
 }
 
 #[test]
-fn svm_transfer_refuses_missing_recipient() {
+fn svm_transfer_below_the_opening_minimum_does_not_open_the_recipient() {
     use ace_n_vm::svm::engine::SvmEngine;
 
     let mut state = StateTree::new();
@@ -369,7 +369,7 @@ fn svm_transfer_refuses_missing_recipient() {
     let err = engine
         .execute(&mut state, &make_tx(alice.0, payload), 0)
         .unwrap_err();
-    assert!(err.to_string().contains("account not found"), "{err}");
+    assert!(err.to_string().contains("opens its account and must be at least"), "{err}");
     assert!(!state.contains(&bob));
 }
 

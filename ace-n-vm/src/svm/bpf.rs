@@ -1073,14 +1073,26 @@ pub fn deploy_program(
     let _ = load_executable(kind, code)?;
 
     let owner = AccountId::from_bytes(*program_id);
-    // Refuse to attach program storage to an existing account (user or program).
-    if state.contains(&owner) {
-        return Err("program account id already exists".into());
-    }
-
+    // Refuse to attach program storage to an existing account (user or program). A payment may
+    // have opened the id with no key (ace_engine::transfer), which anyone can do once the deploy is
+    // public; the deploy then keeps that balance instead of being blocked. Such an account holds a
+    // balance and nothing else: no storage (System Assign/Allocate would have written some).
     let mut changes = Vec::new();
-    state.insert(Account::new(owner));
-    changes.push(StateChange::AccountCreated { account: owner });
+    match state.get(&owner) {
+        None => {
+            state.insert(Account::new(owner));
+            changes.push(StateChange::AccountCreated { account: owner });
+        }
+        Some(account)
+            if !account.has_provisioned_auth_key()
+                && account.nonce == 0
+                && account.code.is_none()
+                && account.code_hash.is_none()
+                && state
+                    .get_account_storage(&owner)
+                    .map_or(true, |storage| storage.values().all(|value| *value == [0u8; 32])) => {}
+        Some(_) => return Err("program account id already exists".into()),
+    }
 
     let code_hash: [u8; 32] = {
         let mut hasher = Sha256::new();
@@ -1528,7 +1540,47 @@ mod tests {
         state.insert(Account::new(deployer));
         let code = asm_text("mov64 r0, 1\nexit");
         let program_id = derive_deploy_program_id(&deployer, PROGRAM_KIND_TEXT, &code);
-        state.insert(Account::new(AccountId::from_bytes(program_id)));
+        state.insert(Account::with_auth(
+            AccountId::from_bytes(program_id),
+            0,
+            ace_runtime::crypto::sig_algo::TaggedPubkey::ed25519([0x22; 32]),
+        ));
+        let err = deploy_program(&mut state, &deployer, &program_id, PROGRAM_KIND_TEXT, &code)
+            .unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+    }
+
+    /// Anyone who sees a deploy can pay its program id first, which opens it with no key
+    /// (ace_engine::transfer, 2026-12-11); the deploy goes ahead and keeps that balance.
+    #[test]
+    fn deploy_proceeds_onto_an_id_a_payment_opened() {
+        let mut state = StateTree::new();
+        let deployer = AccountId::from_bytes([0x11; 32]);
+        state.insert(Account::new(deployer));
+        let code = asm_text("mov64 r0, 1\nexit");
+        let program_id = derive_deploy_program_id(&deployer, PROGRAM_KIND_TEXT, &code);
+        state.insert(Account::with_balance(AccountId::from_bytes(program_id), 1_000_000_000));
+        deploy_program(&mut state, &deployer, &program_id, PROGRAM_KIND_TEXT, &code).unwrap();
+        assert!(load_program_bytes(&state, &program_id).unwrap().is_some());
+        assert_eq!(state.get(&AccountId::from_bytes(program_id)).unwrap().balance, 1_000_000_000);
+        // A second deploy of the same program is still refused.
+        let err = deploy_program(&mut state, &deployer, &program_id, PROGRAM_KIND_TEXT, &code)
+            .unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+    }
+
+    /// An id a payment opened and someone then wrote to (System Assign or Allocate needs no
+    /// signature from it) is not taken over by the deploy.
+    #[test]
+    fn deploy_refuses_an_opened_id_that_holds_storage() {
+        let mut state = StateTree::new();
+        let deployer = AccountId::from_bytes([0x11; 32]);
+        state.insert(Account::new(deployer));
+        let code = asm_text("mov64 r0, 1\nexit");
+        let program_id = derive_deploy_program_id(&deployer, PROGRAM_KIND_TEXT, &code);
+        let id = AccountId::from_bytes(program_id);
+        state.insert(Account::with_balance(id, 1_000_000_000));
+        state.set_storage(&id, [0x33; 32], [0x44; 32]);
         let err = deploy_program(&mut state, &deployer, &program_id, PROGRAM_KIND_TEXT, &code)
             .unwrap_err();
         assert!(err.contains("already exists"), "{err}");

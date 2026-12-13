@@ -556,8 +556,10 @@ fn route_svm_transfer_real() {
     assert!(!receipt.state_changes.is_empty());
 }
 
+/// A transfer to an address with no account opens it from 1 ACE up (2026-12-11);
+/// a smaller one is refused and opens nothing.
 #[test]
-fn route_svm_transfer_refuses_missing_recipient() {
+fn route_svm_transfer_below_the_opening_minimum_does_not_open_the_recipient() {
     let (mut state, alice) = setup();
     let bob = AccountId::from_bytes([2u8; 32]);
     let vm = NVm::with_defaults();
@@ -569,12 +571,19 @@ fn route_svm_transfer_refuses_missing_recipient() {
 
     let tx = make_tx(alice.0, payload);
     let err = vm.execute_transaction(&mut state, &tx, 0, 0).unwrap_err();
-    assert!(
-        err.to_string().contains("account not found")
-            || err.to_string().contains("AccountNotFound"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("opens its account and must be at least"), "{err}");
     assert!(!state.contains(&bob));
+
+    state.get_mut(&alice).unwrap().balance += ace_engine::transfer::MIN_ACCOUNT_OPENING_TRANSFER;
+    let mut payload = vec![0x21];
+    payload.extend_from_slice(&0u64.to_le_bytes());
+    payload.extend_from_slice(bob.as_bytes());
+    payload.extend_from_slice(&ace_engine::transfer::MIN_ACCOUNT_OPENING_TRANSFER.to_le_bytes());
+    let receipt = vm.execute_transaction(&mut state, &make_tx(alice.0, payload), 0, 0).unwrap();
+    assert!(receipt.success);
+    let opened = state.get(&bob).unwrap();
+    assert_eq!(opened.balance, ace_engine::transfer::MIN_ACCOUNT_OPENING_TRANSFER);
+    assert!(!opened.has_provisioned_auth_key());
 }
 
 #[test]

@@ -311,10 +311,6 @@ impl SvmEngine {
                     parse_transfer_payload(&tx.payload, allow_legacy)?;
                 let mut state_changes = Vec::new();
 
-                if !state.contains(&recipient) {
-                    return Err(NVmError::AccountNotFound(recipient.0));
-                }
-
                 let sender_nonce = state
                     .get(&sender)
                     .ok_or_else(|| NVmError::SvmError("sender account not found".into()))?

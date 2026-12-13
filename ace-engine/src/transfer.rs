@@ -3,16 +3,19 @@
 //! Implements the core balance transfer between two accounts,
 //! including balance checks and nonce management.
 
-use ace_model::account::AccountId;
+use ace_model::account::{Account, AccountId};
 use ace_model::state_tree::StateTree;
 
 use crate::error::EngineError;
 use crate::receipt::StateChange;
 
+/// Least amount, in base units (1 ACE), of a transfer that opens the recipient's account.
+pub const MIN_ACCOUNT_OPENING_TRANSFER: u64 = 1_000_000_000;
+
 /// Execute a balance transfer between two accounts.
 ///
 /// 1. Verify sender exists and has sufficient balance
-/// 2. Verify receiver exists (fails if not)
+/// 2. Open the receiver with no key if it does not exist (at least `MIN_ACCOUNT_OPENING_TRANSFER`)
 /// 3. Deduct from sender, credit to receiver
 /// 4. Increment sender nonce
 ///
@@ -69,10 +72,18 @@ pub fn transfer_with_nonce_policy(
         return Err(EngineError::AccountExpired(to.0));
     }
 
-    // Recipient must already exist with a bound owner. Implicit create left
-    // zero-key funded accounts; native birth is CreateAccount + ZK-ACE.
-    if !state.contains(to) {
-        return Err(EngineError::RecipientAccountNotFound(to.0));
+    // A payment to an address with no account opens it with no key, as on
+    // common chains: the owner installs the first key with a ZK-ACE proof of
+    // the identity root (`SetAuthPubkey` + `zk_auth`), paying the fee from
+    // this balance. The minimum prices the state an opening adds
+    // (docs/plans/RECEIVE_BEFORE_ACCOUNT_OPENING_2026-12-11_zh.md).
+    let opens_recipient = !state.contains(to);
+    if opens_recipient && amount < MIN_ACCOUNT_OPENING_TRANSFER {
+        return Err(EngineError::AccountOpeningTransferTooSmall {
+            to: to.0,
+            amount,
+            minimum: MIN_ACCOUNT_OPENING_TRANSFER,
+        });
     }
 
     crate::receive_policy::check_credit(state, from, to)?;
@@ -97,7 +108,7 @@ pub fn transfer_with_nonce_policy(
         }]);
     }
 
-    let old_receiver_balance = state.get(to).unwrap().balance;
+    let old_receiver_balance = state.get(to).map_or(0, |account| account.balance);
 
     // Check receiver balance won't overflow
     if old_receiver_balance.checked_add(amount).is_none() {
@@ -125,7 +136,10 @@ pub fn transfer_with_nonce_policy(
     sender_mut.balance -= amount;
     let new_sender_balance = sender_mut.balance;
 
-    // Credit receiver
+    // Credit receiver, opening it last so no error above leaves it behind.
+    if opens_recipient {
+        state.insert(Account::new(*to));
+    }
     let receiver_mut = state.get_mut(to).unwrap();
     receiver_mut.balance += amount; // safe: checked above
     let new_receiver_balance = receiver_mut.balance;
@@ -137,6 +151,9 @@ pub fn transfer_with_nonce_policy(
     }];
     if let Some(change) = nonce_change {
         changes.push(change);
+    }
+    if opens_recipient {
+        changes.push(StateChange::AccountCreated { account: *to });
     }
     changes.push(StateChange::BalanceChange {
         account: *to,

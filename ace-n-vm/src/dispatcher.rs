@@ -227,10 +227,6 @@ impl NVm {
                         "solana raw payload does not match canonical reconstruction".into(),
                     ));
                 }
-                let recipient = AccountId::from_bytes(verified.recipient_idcom);
-                if !state.contains(&recipient) {
-                    return Err(NVmError::AccountNotFound(recipient.0));
-                }
             }
             RawChainKind::Btc => {
                 let verified = verify_raw_btc_against_state(state, &raw.raw_bytes)?;

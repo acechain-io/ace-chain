@@ -11,6 +11,9 @@ pub enum EngineError {
     #[error("recipient account not found: {}", hex::encode(.0))]
     RecipientAccountNotFound([u8; 32]),
 
+    #[error("the first transfer to {} opens its account and must be at least {minimum} base units, got {amount}", hex::encode(.to))]
+    AccountOpeningTransferTooSmall { to: [u8; 32], amount: u64, minimum: u64 },
+
     #[error("receive policy of {} rejects credit from {}", hex::encode(.to), hex::encode(.from))]
     ReceivePolicyRejected { from: [u8; 32], to: [u8; 32] },
 
