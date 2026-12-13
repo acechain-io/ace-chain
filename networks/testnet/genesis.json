@@ -72,7 +72,7 @@
     }
   ],
   "validator_bond": 1000000000000,
-  "genesis_time_ms": 1796272334000,
+  "genesis_time_ms": 1797003368000,
   "chain_id": 122766,
   "native_token": {
     "symbol": "ACE",
