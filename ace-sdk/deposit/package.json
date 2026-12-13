@@ -1,18 +1,40 @@
 {
-  "name": "@ace-sdk/deposit",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
+  "name": "@acechain/ace-deposit",
+  "version": "0.1.1",
   "description": "Multi-chain deposits into ACE: the lock transactions of the EVM, Solana and Aptos vaults, withdrawal payloads and release events.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://testnet.acechain.io/rpc-docs/sdk.html#deposit",
   "exports": {
-    "./evm": "./src/evm.ts",
-    "./solana": "./src/solana.ts",
-    "./aptos": "./src/aptos.ts"
+    "./evm": {
+      "types": "./dist/evm.d.ts",
+      "import": "./dist/evm.js"
+    },
+    "./solana": {
+      "types": "./dist/solana.d.ts",
+      "import": "./dist/solana.js"
+    },
+    "./aptos": {
+      "types": "./dist/aptos.d.ts",
+      "import": "./dist/aptos.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "peerDependencies": {
     "viem": "2.x"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "tsx --test test/*.test.ts"
   }
 }

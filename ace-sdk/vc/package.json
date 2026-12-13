@@ -1,17 +1,36 @@
 {
-  "name": "@ace-sdk/vc",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
+  "name": "@acechain/ace-vc",
+  "version": "0.1.1",
   "description": "Verifiable credentials on ACE: the trusted-issuer application, the domain proof file, and server-side issuance.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://testnet.acechain.io/rpc-docs/sdk.html#vc",
   "exports": {
-    "./issuer": "./src/issuer.ts",
-    "./node/issuer": "./src/node/issuer.ts"
+    "./issuer": {
+      "types": "./dist/issuer.d.ts",
+      "import": "./dist/issuer.js"
+    },
+    "./node/issuer": {
+      "types": "./dist/node/issuer.d.ts",
+      "import": "./dist/node/issuer.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
-    "@ace-sdk/account": "0.1.0"
+    "@acechain/ace-account": "0.1.0"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "ACE_GF_WASM_DIR=../../vendor/acegf-wallet/pkg tsx --test test/*.test.ts"
   }
 }

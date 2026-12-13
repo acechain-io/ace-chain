@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["account/src", "account/test", "deposit/src", "deposit/test", "vc/src", "vc/test", "examples"]
+  "include": ["account/src", "account/test", "deposit/src", "deposit/test", "graph/src", "graph/test", "vc/src", "vc/test", "examples"]
 }

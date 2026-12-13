@@ -8,10 +8,10 @@
  * registered with (`issuer.html`, ace-sdk/vc `issuer.ts`): the same ACE-GF identity derives it here.
  *
  * Node only: Ed25519 and SHA-256 come from node:crypto; the account and the encryption come from the ACE-GF wasm
- * (`@ace-sdk/account/node`). The mnemonic is read once to open the identity and is never logged.
+ * (`@acechain/ace-account/node`). The mnemonic is read once to open the identity and is never logged.
  */
 import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify } from "node:crypto";
-import { AceNativeAccount, defaultWasmDir, loadAceGf, type AcegfIdentity, type AceNativeConfig } from "@ace-sdk/account/node";
+import { AceNativeAccount, defaultWasmDir, loadAceGf, type AcegfIdentity, type AceNativeConfig } from "@acechain/ace-account/node";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Credential format (ace-vc)

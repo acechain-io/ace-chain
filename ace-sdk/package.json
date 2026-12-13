@@ -6,11 +6,13 @@
   "workspaces": [
     "account",
     "deposit",
+    "graph",
     "vc"
   ],
   "scripts": {
     "test": "npm test --workspaces",
-    "check": "tsc -p tsconfig.json"
+    "check": "tsc -p tsconfig.json",
+    "publish:packages": "npm publish -w @acechain/ace-account && npm publish -w @acechain/ace-graph && npm publish -w @acechain/ace-deposit && npm publish -w @acechain/ace-vc"
   },
   "devDependencies": {
     "@types/node": "22.7.5",

@@ -1,15 +1,41 @@
 {
-  "name": "@ace-sdk/account",
+  "name": "@acechain/ace-account",
   "version": "0.1.0",
-  "private": true,
-  "type": "module",
   "description": "ACE native accounts: sign and send EVM calls from an ACE-GF identity (Node), open and bind an identity in the browser.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://testnet.acechain.io/rpc-docs/sdk.html#account",
   "exports": {
-    "./node": "./src/node/index.ts",
-    "./node/sponsor": "./src/node/sponsor.ts",
-    "./browser/wallet-api": "./src/browser/walletApi.ts",
-    "./browser/identity-binding": "./src/browser/identityBinding.ts",
-    "./browser/wagmi-connector": "./src/browser/wagmiConnector.ts"
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    },
+    "./node/sponsor": {
+      "types": "./dist/node/sponsor.d.ts",
+      "import": "./dist/node/sponsor.js"
+    },
+    "./browser/wallet-api": {
+      "types": "./dist/browser/walletApi.d.ts",
+      "import": "./dist/browser/walletApi.js"
+    },
+    "./browser/identity-binding": {
+      "types": "./dist/browser/identityBinding.d.ts",
+      "import": "./dist/browser/identityBinding.js"
+    },
+    "./browser/wagmi-connector": {
+      "types": "./dist/browser/wagmiConnector.d.ts",
+      "import": "./dist/browser/wagmiConnector.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "peerDependencies": {
     "@wagmi/core": "3.x",
@@ -20,6 +46,8 @@
     "viem": { "optional": true }
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "ACE_GF_WASM_DIR=../../vendor/acegf-wallet/pkg tsx --test test/*.test.ts"
   }
 }

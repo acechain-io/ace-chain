@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspect } from "node:util";
-import { defaultWasmDir, loadAceGf } from "@ace-sdk/account/node";
+import { defaultWasmDir, loadAceGf } from "@acechain/ace-account/node";
 import {
   AceVcIssuer,
   canonicalize,

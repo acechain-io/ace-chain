@@ -240,7 +240,7 @@ operations.
 - [`ace-vc/`](../ace-vc/) (Rust): issue and verify credentials, selective
   disclosure presentations, the `TrustedIssuerRegistry` trait, and the mapping
   from a verified presentation to private-note policy fields.
-- [`ace-sdk/vc/`](../ace-sdk/vc/) (TypeScript, package `@ace-sdk/vc`):
+- [`ace-sdk/vc/`](../ace-sdk/vc/) (TypeScript, package `@acechain/ace-vc`):
   `src/issuer.ts` builds the issuer application and its possession message,
   produces the domain proof file and checks a domain; `src/node/issuer.ts`
   (`AceVcIssuer`) checks the institution's registration, issues a credential
