@@ -1,5 +1,5 @@
 {
-  "about": "Source of the developer page served at the root of ACE mainnet's public RPC. scripts/gen-rpc-docs.py checks this file against the #[method] definitions in ace-rpc/src and writes the home page (index.html, from highlights) and the API documentation (docs.html), and the testnet pages from the \"testnet\" entries (title, overview, network and wallet). Every method in ace-rpc must appear in exactly one of: methods (published), being_enabled (feature not yet open on mainnet; moved into methods once it is) or not_public_on_mainnet.",
+  "about": "Source of the developer page served at the root of ACE mainnet's public RPC. scripts/gen-rpc-docs.py checks this file against the #[method] definitions in ace-rpc/src and writes the home page (index.html, from the \"developer\" block and highlights), the API documentation (docs.html), the SDK reference (sdk.html, from the \"developer\" block), and the testnet pages from the \"testnet\" entries (title, overview, network and wallet). Every method in ace-rpc must appear in exactly one of: methods (published), being_enabled (feature not yet open on mainnet; moved into methods once it is) or not_public_on_mainnet.",
   "title": "ACE Chain JSON-RPC",
   "overview": [
     "This is the public JSON-RPC endpoint of ACE Chain mainnet. It serves the native ACE interface (ace_* methods) and an Ethereum-compatible interface (eth_*, net_* and web3_* methods) over HTTPS POST and WebSocket.",
@@ -129,6 +129,223 @@
       "link": "#m-ace_getReceivePolicy"
     }
   ],
+  "developer": {
+    "eyebrow": "Build on ACE",
+    "headline": "One chain, one state, post-quantum from the first signature.",
+    "lede": "ACE is a BFT chain with native identity accounts, EVM, SVM, Bitcoin, Move and Tron engines on the same state, and a thin document graph for commercial paper. Connect to the public endpoint, pick an SDK, and ship a first transaction.",
+    "notice": "Developer preview: the public testnet is where throughput, finality and load behaviour are verified before mainnet. SDKs and examples are available to design partners while the public package release is prepared.",
+    "quickstart_note": "The endpoint speaks JSON-RPC 2.0 over HTTPS POST and WebSocket. Native methods use ace_*; Ethereum tooling uses eth_*, net_* and web3_*.",
+    "steps": [
+      {
+        "title": "Connect",
+        "text": "Use the RPC URL and chain ID below. No API key, no gateway, no separate archive node for the latest state."
+      },
+      {
+        "title": "Open an identity",
+        "text": "An ACE account is an identity, not a public key: open it with the Account SDK, rotate ML-DSA-44 or Ed25519 keys, and keep the same address."
+      },
+      {
+        "title": "Build the payload",
+        "text": "Use an SDK builder or the JSON-RPC builders. Builders return unsigned payloads, so the wallet or server keeps the signing key."
+      },
+      {
+        "title": "Submit and verify",
+        "text": "Submit the signed transaction, then read finality and state from the same endpoint. Every write is visible to every VM."
+      }
+    ],
+    "scenarios": [
+      {
+        "title": "Post-quantum payments and wallets",
+        "text": "Open an identity account, sign with ML-DSA-44 or Ed25519, rotate keys without changing the address, and move native ACE or tokens with a flat fee.",
+        "tags": [
+          "ML-DSA-44",
+          "identity accounts",
+          "flat fees"
+        ],
+        "links": [
+          {
+            "label": "Accounts and transactions",
+            "href": "/docs#g-accounts"
+          },
+          {
+            "label": "Account SDK",
+            "href": "/sdk#account"
+          }
+        ]
+      },
+      {
+        "title": "Cross-chain deposits and settlement",
+        "text": "Deposit USDC from Base, Solana or Aptos into one ACE balance. Withdrawals are released against Phase B certificates, not a relayer's promise.",
+        "tags": [
+          "Base",
+          "Solana",
+          "Aptos",
+          "oUSDC"
+        ],
+        "links": [
+          {
+            "label": "Cross-chain methods",
+            "href": "/docs#g-crosschain"
+          },
+          {
+            "label": "Deposit SDK",
+            "href": "/sdk#deposit"
+          }
+        ]
+      },
+      {
+        "title": "Invoices and RWA financing",
+        "text": "Model invoices, credit notes, pledges and settlements as typed documents and edges. The chain enforces a financing cap per document, so one receivable cannot be pledged twice beyond its stated capacity.",
+        "tags": [
+          "Thin Graph",
+          "pledges",
+          "anti-double-financing"
+        ],
+        "links": [
+          {
+            "label": "Document graph methods",
+            "href": "/docs#g-graph"
+          },
+          {
+            "label": "Graph SDK",
+            "href": "/sdk#graph"
+          }
+        ]
+      },
+      {
+        "title": "Credentials and gated assets",
+        "text": "Register as a trusted issuer, issue selective-disclosure credentials, and gate an asset or service without putting personal data on chain.",
+        "tags": [
+          "VC 2.0",
+          "selective disclosure",
+          "trusted issuers"
+        ],
+        "links": [
+          {
+            "label": "Credential methods",
+            "href": "/docs#g-vc"
+          },
+          {
+            "label": "VC SDK",
+            "href": "/sdk#vc"
+          },
+          {
+            "label": "Become an issuer",
+            "href": "/issuer"
+          }
+        ]
+      },
+      {
+        "title": "Private payments and sealed content",
+        "text": "Use the encrypted lane for order confidentiality, private notes for shielded transfers, and encrypted NFTs for content that must stay sealed after settlement.",
+        "tags": [
+          "encrypted lane",
+          "private notes",
+          "encrypted NFTs"
+        ],
+        "links": [
+          {
+            "label": "Encrypted lane",
+            "href": "/docs#g-encrypted"
+          },
+          {
+            "label": "Native NFTs",
+            "href": "/docs#g-nft"
+          }
+        ]
+      },
+      {
+        "title": "Multi-VM applications",
+        "text": "Deploy Solidity, run Solana-style programs, submit Move bytecode or Tron-style contracts against one account model, one balance and one token registry.",
+        "tags": [
+          "EVM",
+          "SVM",
+          "Move",
+          "Tron"
+        ],
+        "links": [
+          {
+            "label": "EVM methods",
+            "href": "/docs#g-evm"
+          },
+          {
+            "label": "Solana-compatible methods",
+            "href": "/docs#g-solana"
+          }
+        ]
+      }
+    ],
+    "advantages": [
+      {
+        "title": "Post-quantum by default",
+        "text": "ML-DSA-44 is a first-class account signature, not a wrapper. SLH-DSA-SHA2-128s is available for accounts that want hash-only assumptions."
+      },
+      {
+        "title": "An address is an identity",
+        "text": "Keys can be swapped or upgraded without changing the address. One recovery phrase also derives Bitcoin, EVM, Solana, Cosmos, Polkadot and Tron addresses."
+      },
+      {
+        "title": "One state, many VMs",
+        "text": "EVM, Bitcoin, Solana, Move and Tron engines execute against the same state tree and token ledger, so value does not need a bridge between VMs."
+      },
+      {
+        "title": "Predictable fees",
+        "text": "0.00002 ACE per transaction; EVM transactions pay declared gas at a fixed 1 gwei. There are no gas auctions and no fee spikes."
+      },
+      {
+        "title": "A thin graph for real paper",
+        "text": "Schemas, documents and typed edges stay small; payloads stay off chain by hash. Pledges update a consensus-enforced exposure cap."
+      },
+      {
+        "title": "Privacy where it matters",
+        "text": "The encrypted lane hides transaction contents until order is final, private notes shield transfers, and encrypted NFTs seal content to the recipient's keys."
+      }
+    ],
+    "sdks": [
+      {
+        "name": "Account",
+        "package": "@acechain/ace-account",
+        "text": "ACE-GF identity, native account, viem-style writeContract adapter, wagmi connector and sponsored onboarding.",
+        "href": "/sdk#account"
+      },
+      {
+        "name": "Deposit",
+        "package": "@acechain/ace-deposit",
+        "text": "Lock transactions for the EVM, Solana and Aptos vaults, withdrawal payloads and release-event parsing.",
+        "href": "/sdk#deposit"
+      },
+      {
+        "name": "Graph",
+        "package": "@acechain/ace-graph",
+        "text": "Deterministic ids and byte-exact payload builders for schemas, documents, edges, pledges, releases and credit notes.",
+        "href": "/sdk#graph"
+      },
+      {
+        "name": "Credentials",
+        "package": "@acechain/ace-vc",
+        "text": "Trusted-issuer registration, domain proof files, credential issuance and encrypted soulbound delivery.",
+        "href": "/sdk#vc"
+      }
+    ],
+    "community": {
+      "title": "Build with us",
+      "text": "The testnet is public for verification while the mainnet developer programme is being prepared. Bring a use case, a wire-format question or a bug report; answers come with code.",
+      "links": [
+        {
+          "label": "Verify on the testnet",
+          "href": "https://testnet.acechain.io"
+        },
+        {
+          "label": "SDK packages on npm",
+          "href": "https://www.npmjs.com/search?q=%40acechain"
+        },
+        {
+          "label": "Technical FAQ",
+          "href": "https://testnet.acechain.io/faq"
+        }
+      ]
+    }
+  },
   "wallet": [
     "The wallet button at the upper right of this page opens a web wallet. It runs in this browser and sends its requests to this RPC address; the mnemonic and the passphrase do not leave the browser.",
     "It creates a wallet or restores one from its mnemonic, shows native ACE and token balances with recent activity, holds private notes, and has the encrypted messages, contacts, encrypted storage and contact profile built on native NFTs. Private notes follow the state of the private-note pool: while the pool is closed, the wallet reports it as closed.",
@@ -149,7 +366,8 @@
     "websocket_url": "wss://rpc.acechain.io",
     "home_url": "/",
     "docs_url": "/docs",
-    "issuer_url": "/issuer"
+    "issuer_url": "/issuer",
+    "sdk_url": "/sdk"
   },
   "features": [
     "Native ACE accounts, identified by Bech32m addresses with the prefix ace1 (or the equivalent 32-byte hex identity commitment) and authorized by ML-DSA-44 or Ed25519 keys or by ZK-ACE proofs.",
@@ -212,6 +430,11 @@
       "id": "evm",
       "title": "Ethereum-compatible methods",
       "intro": "These methods follow the Ethereum JSON-RPC specification except where a method lists a difference. See also the section Differences from Ethereum."
+    },
+    {
+      "id": "graph",
+      "title": "Document graph",
+      "intro": "Documents and typed edges for commercial paper. Payloads stay off chain (only a SHA-256 commitment and an optional URI are stored). Active edges form a DAG (parent upstream, child downstream) with a depth bound of 32 and a walk bound of 256; a new edge that would cycle is rejected. A document is indexed by (issuer, legal_id, doc_number, currency); pledges against it are capped by its financing_base, and a credit note's face amount is consumed, both checked at execution. Built-in ace.* schemas and relations ship with the chain."
     }
   ],
   "methods": [
@@ -1306,30 +1529,30 @@
           "head": {
             "parent": {
               "slot": 1286401,
-              "parentHash": "\u2026",
-              "nextCommitteeRoot": "b84d\u2026",
-              "hash": "0c3a\u2026"
+              "parentHash": "…",
+              "nextCommitteeRoot": "b84d…",
+              "hash": "0c3a…"
             },
             "header": {
               "slot": 1286402,
-              "parentHash": "0c3a\u2026",
-              "nextCommitteeRoot": "b84d\u2026",
-              "hash": "77e1\u2026"
+              "parentHash": "0c3a…",
+              "nextCommitteeRoot": "b84d…",
+              "hash": "77e1…"
             },
             "certificate": {
               "height": 1286402,
               "round": 0,
-              "blockHash": "77e1\u2026",
+              "blockHash": "77e1…",
               "chainId": 122776,
               "precommits": [
                 {
                   "height": 1286402,
                   "round": 0,
-                  "blockHash": "77e1\u2026",
+                  "blockHash": "77e1…",
                   "chainId": 122776,
-                  "voter": "1f0e\u2026",
+                  "voter": "1f0e…",
                   "algorithm": "ml-dsa-44",
-                  "signature": "9b02\u2026"
+                  "signature": "9b02…"
                 }
               ]
             }
@@ -1777,7 +2000,7 @@
                   ]
                 }
               },
-              "canonical_asset": "5f1c\u2026",
+              "canonical_asset": "5f1c…",
               "total_deposited": 2500000000,
               "total_withdrawn": 400000000,
               "pending_withdrawal": 100000000,
@@ -1787,7 +2010,7 @@
           ],
           "canonical": [
             {
-              "canonical_asset": "5f1c\u2026",
+              "canonical_asset": "5f1c…",
               "total_minted": 2500000000,
               "total_burned": 500000000,
               "active_supply": 2000000000,
@@ -4800,6 +5023,828 @@
           "when": "More than 256 signatures are given, or a signature is not base58 or does not decode to 64 bytes."
         }
       ]
+    },
+    {
+      "name": "ace_buildGraphRegisterSchema",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that registers a third-party graph schema.",
+      "params": [
+        {
+          "name": "namespace",
+          "type": "string",
+          "required": true,
+          "description": "Schema namespace. ace is reserved for built-in schemas."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Schema name, up to 64 bytes."
+        },
+        {
+          "name": "schema_version",
+          "type": "number",
+          "required": true,
+          "description": "Non-zero schema version."
+        },
+        {
+          "name": "definition",
+          "type": "string",
+          "required": true,
+          "description": "Schema definition, 1 to 12,288 bytes."
+        },
+        {
+          "name": "validator_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "Optional 32-byte validator account as hex; empty for none."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and schema_id_hex. Sign with the registering account and submit with ace_submitSignedPayload. schema_id is SHA-256(\"ace-graph-schema:v1:\" || namespace || name || version)."
+      },
+      "example": {
+        "params": [
+          "acme",
+          "purchase-order",
+          1,
+          "{\"schema\":\"acme.purchase-order\",\"version\":1}",
+          ""
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The namespace is ace, a field is too long, or the version is zero."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphCreateDocument",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that creates a graph document under a known schema.",
+      "params": [
+        {
+          "name": "issuer_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer account and transaction signer (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "schema_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte schema id; built-in ace.document, ace.invoice or ace.finance, or a registered schema."
+        },
+        {
+          "name": "subject_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Counterparty account."
+        },
+        {
+          "name": "doc_type",
+          "type": "string",
+          "required": true,
+          "description": "Document type label, up to 32 bytes."
+        },
+        {
+          "name": "legal_id",
+          "type": "string",
+          "required": true,
+          "description": "Issuer legal registration id, up to 128 bytes; empty for an individual."
+        },
+        {
+          "name": "doc_number",
+          "type": "string",
+          "required": true,
+          "description": "Document number, up to 128 bytes; required when financing_base > 0."
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "3-8 uppercase ASCII letters or digits; normalized to upper case."
+        },
+        {
+          "name": "face_amount",
+          "type": "string",
+          "required": true,
+          "description": "Face amount as a decimal string (u128)."
+        },
+        {
+          "name": "financing_base",
+          "type": "string",
+          "required": true,
+          "description": "Maximum pledgeable amount as a decimal string; at most face_amount."
+        },
+        {
+          "name": "issued_at",
+          "type": "number",
+          "required": true,
+          "description": "Issue time, unix seconds."
+        },
+        {
+          "name": "due_at",
+          "type": "number",
+          "required": true,
+          "description": "Due time, unix seconds."
+        },
+        {
+          "name": "payload_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "SHA-256 of the canonical off-chain payload."
+        },
+        {
+          "name": "payload_uri",
+          "type": "string",
+          "required": true,
+          "description": "Optional payload location, up to 512 bytes."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex, doc_id_hex, schema_id_hex, schema_name, schema_version and schema_hash. The issuer must sign; the service may derive doc_id offline with the SDK. A duplicate (issuer, legal_id, doc_number, currency) is rejected."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "aeb086db9ed11fa136b8cbfb8418fe3f2224b86f4db9cf2747f08d75a45504de",
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "invoice",
+          "VAT-123",
+          "INV-2026-0042",
+          "EUR",
+          "1000000",
+          "800000",
+          1700000000,
+          1700086400,
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "https://issuer.example/invoices/INV-2026-0042"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A parameter is malformed, financing_base exceeds face_amount, due_at precedes issued_at, the schema is unknown, or the document identity already exists."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphUpdateDocumentStatus",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that changes a document's lifecycle status.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte document id."
+        },
+        {
+          "name": "new_status",
+          "type": "number",
+          "required": true,
+          "description": "0 issued, 1 accepted, 2 financed, 3 settled, 4 credited, 5 voided."
+        },
+        {
+          "name": "reason_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "Optional 32-byte reason hash; empty for none."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. Accepted (1) must be signed by the document subject; settled (3) by the issuer or subject; voided (5) by the issuer. Settlement and voiding require no outstanding pledge."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1",
+          1,
+          "6666666666666666666666666666666666666666666666666666666666666666"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document id is not 32 bytes, the status is unknown, or the signer is not the issuer."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphCreateEdge",
+      "group": "graph",
+      "summary": "Builds the unsigned payload for a typed edge between two documents.",
+      "params": [
+        {
+          "name": "parent_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte parent document id."
+        },
+        {
+          "name": "child_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte child document id."
+        },
+        {
+          "name": "relation_namespace",
+          "type": "string",
+          "required": true,
+          "description": "Relation namespace, for example ace or acme."
+        },
+        {
+          "name": "relation_name",
+          "type": "string",
+          "required": true,
+          "description": "Relation name, for example settlement.settles."
+        },
+        {
+          "name": "relation_version",
+          "type": "number",
+          "required": true,
+          "description": "Non-zero relation version."
+        },
+        {
+          "name": "schema_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte schema id; normally ace.edge."
+        },
+        {
+          "name": "amount",
+          "type": "string",
+          "required": true,
+          "description": "Must be 0. On-chain amounts exist only on Pledge and ApplyCredit."
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "3-8 character currency; must match the parent document."
+        },
+        {
+          "name": "payload_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "SHA-256 of the optional off-chain edge payload."
+        },
+        {
+          "name": "salt_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte caller salt; makes otherwise identical edges distinct."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex, edge_id_hex and relation_id_hex. At least one endpoint must belong to the signer. Amount must be 0. ace.finance.pledge and ace.invoice.credit-note-of are rejected here; use the pledge and credit builders."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1",
+          "3187897d3de69948d9c5481f069eeab12b3b5393af31961d0163aa2346cc2732",
+          "ace",
+          "settlement.settles",
+          1,
+          "cca96a11b57d442fcf36b988af2fdca8e81285d8ce5827b0ecbb801b8f9833c8",
+          "0",
+          "EUR",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "4444444444444444444444444444444444444444444444444444444444444444"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A parameter is malformed, the amount is not 0, the relation is managed, the schema is unknown, the endpoint does not exist, the two ids are the same, or the signer controls neither endpoint."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphRevokeEdge",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that revokes an edge.",
+      "params": [
+        {
+          "name": "edge_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte edge id."
+        },
+        {
+          "name": "reason_hash_hex",
+          "type": "string",
+          "required": true,
+          "description": "Optional 32-byte reason hash; empty for none."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. The edge creator or an endpoint account may revoke a generic edge. Managed pledge and credit edges cannot be revoked here; use the release instruction for a pledge."
+      },
+      "example": {
+        "params": [
+          "3187897d3de69948d9c5481f069eeab12b3b5393af31961d0163aa2346cc2732",
+          "7777777777777777777777777777777777777777777777777777777777777777"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The edge id is not 32 bytes or the signer may not revoke it."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphPledge",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that pledges an amount of a document to a financing document.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte document being pledged."
+        },
+        {
+          "name": "financing_doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte ace.finance document receiving the pledge."
+        },
+        {
+          "name": "amount",
+          "type": "string",
+          "required": true,
+          "description": "Pledge amount as a decimal string."
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "Must match both documents."
+        },
+        {
+          "name": "salt_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte caller salt."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and edge_id_hex. Only the document issuer may pledge. Execution rejects a pledge that would push the document's total outstanding above financing_base, a voided, credited or settled document, a currency mismatch, or a duplicate edge."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1",
+          "3333333333333333333333333333333333333333333333333333333333333333",
+          "250000",
+          "EUR",
+          "4444444444444444444444444444444444444444444444444444444444444444"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A parameter is malformed, either document is missing, the currency differs, or the capacity is exceeded."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphReleasePledge",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that releases an existing pledge.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte pledged document."
+        },
+        {
+          "name": "edge_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte pledge edge id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex. The pledge amount returns to the document's available financing capacity. Only a party to the financing document may sign the release."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1",
+          "3187897d3de69948d9c5481f069eeab12b3b5393af31961d0163aa2346cc2732"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document or edge is missing, the edge is not an active pledge, or the signer is not a party to the financing document."
+        }
+      ]
+    },
+    {
+      "name": "ace_buildGraphApplyCredit",
+      "group": "graph",
+      "summary": "Builds the unsigned payload that applies a credit note to an invoice.",
+      "params": [
+        {
+          "name": "invoice_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte invoice document id."
+        },
+        {
+          "name": "credit_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte credit-note document id."
+        },
+        {
+          "name": "amount",
+          "type": "string",
+          "required": true,
+          "description": "Credit amount as a decimal string."
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "Must match both documents."
+        },
+        {
+          "name": "salt_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte caller salt."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "payload_hex and edge_id_hex. The credit reduces financing_base and consumes the credit note's face amount. Both documents must share an issuer. Rejected if the invoice is settled, voided or already credited, if the new base would fall below outstanding pledges, or if the credit note has no remaining face amount."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1",
+          "5555555555555555555555555555555555555555555555555555555555555555",
+          "100000",
+          "EUR",
+          "4444444444444444444444444444444444444444444444444444444444444444"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A parameter is malformed, the two ids are the same, a document is missing, the issuers differ, the invoice is closed, the currency differs, the credit note is exhausted, or the credit would strand an existing pledge."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphDocument",
+      "group": "graph",
+      "summary": "Returns a graph document by id.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte document id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "doc_id_hex, schema id/version/hash, doc_type, issuer_idcom, subject_idcom, legal_id, doc_number, currency, face_amount, financing_base, financed_amount, credited_amount, issued_at, due_at, status, payload_hash, payload_uri, created_at, dag_depth and accepted (subject_idcom is null when the document has no subject). null when absent."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphDocumentByIdentity",
+      "group": "graph",
+      "summary": "Returns a document by its composite identity.",
+      "params": [
+        {
+          "name": "issuer_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer account."
+        },
+        {
+          "name": "legal_id",
+          "type": "string",
+          "required": true,
+          "description": "Issuer legal id; empty for an individual."
+        },
+        {
+          "name": "doc_number",
+          "type": "string",
+          "required": true,
+          "description": "Document number."
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "Currency; normalized to upper case."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "The same document object as ace_getGraphDocument, or null when no document has that identity."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
+          "VAT-123",
+          "INV-2026-0042",
+          "EUR"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "An account or currency is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphEdge",
+      "group": "graph",
+      "summary": "Returns a graph edge by id.",
+      "params": [
+        {
+          "name": "edge_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte edge id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "edge_id_hex, parent_hex, child_hex, relation identity and id, schema identity, amount, currency, status, creator_idcom, payload_hash, salt and created_at. null when absent."
+      },
+      "example": {
+        "params": [
+          "3187897d3de69948d9c5481f069eeab12b3b5393af31961d0163aa2346cc2732"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The edge id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphEdgesByParent",
+      "group": "graph",
+      "summary": "Lists edges whose parent endpoint is a document.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte parent document id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphEdge)."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphEdgesByChild",
+      "group": "graph",
+      "summary": "Lists edges whose child endpoint is a document.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte child document id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphEdge)."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphEdgesByRelation",
+      "group": "graph",
+      "summary": "Lists edges carrying a relation id.",
+      "params": [
+        {
+          "name": "relation_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte relation id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphEdge)."
+      },
+      "example": {
+        "params": [
+          "062ca8b3faa17cb12187bbc6d4e1fc07e55d1a1b6be8d98b63fb473a8f810ade"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The relation id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphDocumentsByIssuer",
+      "group": "graph",
+      "summary": "Lists documents issued by an account.",
+      "params": [
+        {
+          "name": "issuer_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Issuer account."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphDocument)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The account is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphDocumentsBySubject",
+      "group": "graph",
+      "summary": "Lists documents whose subject is an account.",
+      "params": [
+        {
+          "name": "subject_idcom_hex",
+          "type": "string",
+          "required": true,
+          "description": "Subject account."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphDocument)."
+      },
+      "example": {
+        "params": [
+          "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The account is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphSchema",
+      "group": "graph",
+      "summary": "Returns a graph schema.",
+      "params": [
+        {
+          "name": "schema_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte schema id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "schema_id_hex, namespace, name, schema_version, schema_hash, owner, validator_id, definition and created_at; owner and validator_id are null for built-ins. Built-in ace.* schemas are returned without a registration transaction; null when absent."
+      },
+      "example": {
+        "params": [
+          "aeb086db9ed11fa136b8cbfb8418fe3f2224b86f4db9cf2747f08d75a45504de"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The schema id is not 32 bytes of hex."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphSchemas",
+      "group": "graph",
+      "summary": "Lists built-in and registered graph schemas.",
+      "params": [],
+      "result": {
+        "type": "object",
+        "description": "count and items (each the object from ace_getGraphSchema)."
+      },
+      "example": {
+        "params": [],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "A parameter is malformed."
+        }
+      ]
+    },
+    {
+      "name": "ace_getGraphExposure",
+      "group": "graph",
+      "summary": "Returns a document's financing exposure.",
+      "params": [
+        {
+          "name": "doc_id_hex",
+          "type": "string",
+          "required": true,
+          "description": "32-byte document id."
+        }
+      ],
+      "result": {
+        "type": "object",
+        "description": "doc_id_hex, financing_base, financed_amount (sum of active pledges) and available capacity, all as decimal strings. Present for every existing document, including a fully credited invoice whose base is 0. null when the document is absent."
+      },
+      "example": {
+        "params": [
+          "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ],
+        "result": {}
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "when": "The document id is not 32 bytes of hex."
+        }
+      ]
     }
   ],
   "ethereum_differences": [
@@ -5037,7 +6082,8 @@
       "home_url": "/rpc",
       "docs_url": "/rpc-docs/docs.html",
       "issuer_url": "/rpc-docs/issuer.html",
-      "portal_site": true
+      "portal_site": true,
+      "sdk_url": "/rpc-docs/sdk.html"
     },
     "wallet": [
       "The wallet button at the upper right of this page opens a web wallet. It runs in this browser and sends its requests to this RPC address; the mnemonic and the passphrase do not leave the browser.",

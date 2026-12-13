@@ -600,6 +600,59 @@ pub trait AceRpc {
     #[method(name = "ace_getNftsByOwner")]
     fn get_nfts_by_owner(&self, owner_idcom_hex: String) -> RpcResult<serde_json::Value>;
 
+    /// Fetch a graph document by 32-byte `doc_id` hex.
+    #[method(name = "ace_getGraphDocument")]
+    fn get_graph_document(&self, doc_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
+
+    /// Fetch a graph document by its composite identity.
+    #[method(name = "ace_getGraphDocumentByIdentity")]
+    fn get_graph_document_by_identity(
+        &self,
+        issuer_idcom_hex: String,
+        legal_id: String,
+        doc_number: String,
+        currency: String,
+    ) -> RpcResult<Option<serde_json::Value>>;
+
+    /// Fetch a graph edge by 32-byte `edge_id` hex.
+    #[method(name = "ace_getGraphEdge")]
+    fn get_graph_edge(&self, edge_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
+
+    /// List edges whose `parent` endpoint is `doc_id`.
+    #[method(name = "ace_getGraphEdgesByParent")]
+    fn get_graph_edges_by_parent(&self, doc_id_hex: String) -> RpcResult<serde_json::Value>;
+
+    /// List edges whose `child` endpoint is `doc_id`.
+    #[method(name = "ace_getGraphEdgesByChild")]
+    fn get_graph_edges_by_child(&self, doc_id_hex: String) -> RpcResult<serde_json::Value>;
+
+    /// List edges carrying a 32-byte `relation_id`.
+    #[method(name = "ace_getGraphEdgesByRelation")]
+    fn get_graph_edges_by_relation(&self, relation_id_hex: String)
+        -> RpcResult<serde_json::Value>;
+
+    /// List documents issued by an `issuer_idcom`.
+    #[method(name = "ace_getGraphDocumentsByIssuer")]
+    fn get_graph_documents_by_issuer(&self, issuer_idcom_hex: String)
+        -> RpcResult<serde_json::Value>;
+
+    /// List documents whose `subject` is `subject_idcom`.
+    #[method(name = "ace_getGraphDocumentsBySubject")]
+    fn get_graph_documents_by_subject(&self, subject_idcom_hex: String)
+        -> RpcResult<serde_json::Value>;
+
+    /// Fetch a graph schema (built-in `ace.*` or registered third-party).
+    #[method(name = "ace_getGraphSchema")]
+    fn get_graph_schema(&self, schema_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
+
+    /// List built-in and registered graph schemas.
+    #[method(name = "ace_getGraphSchemas")]
+    fn get_graph_schemas(&self) -> RpcResult<serde_json::Value>;
+
+    /// Fetch the financing exposure of a document (base + outstanding pledged amount).
+    #[method(name = "ace_getGraphExposure")]
+    fn get_graph_exposure(&self, doc_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
+
     /// Get transaction by hash. Returns None if not yet in a block.
     #[method(name = "ace_getTransactionByHash")]
     fn get_transaction_by_hash(
@@ -1399,6 +1452,111 @@ pub trait AceRpc {
         &self,
         collection_id_hex: String,
         token_id: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `RegisterSchema` payload (SVM program `0x04`).
+    ///
+    /// Namespace `ace` is reserved for built-in schemas. A non-zero,
+    /// non-`ace` namespace registers a permissionless third-party schema;
+    /// `validator_id_hex` may be empty for no validator binding.
+    #[method(name = "ace_buildGraphRegisterSchema")]
+    fn build_graph_register_schema(
+        &self,
+        namespace: String,
+        name: String,
+        schema_version: u32,
+        definition: String,
+        validator_id_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `CreateDocument` payload.
+    ///
+    /// The issuer must be the transaction signer; `doc_id` is derived from
+    /// `issuer_idcom, legal_id, doc_number, issued_at, currency`.
+    #[allow(clippy::too_many_arguments)]
+    #[method(name = "ace_buildGraphCreateDocument")]
+    fn build_graph_create_document(
+        &self,
+        issuer_idcom_hex: String,
+        schema_id_hex: String,
+        subject_idcom_hex: String,
+        doc_type: String,
+        legal_id: String,
+        doc_number: String,
+        currency: String,
+        face_amount: String,
+        financing_base: String,
+        issued_at: u64,
+        due_at: u64,
+        payload_hash_hex: String,
+        payload_uri: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `UpdateDocumentStatus` payload.
+    #[method(name = "ace_buildGraphUpdateDocumentStatus")]
+    fn build_graph_update_document_status(
+        &self,
+        doc_id_hex: String,
+        new_status: u8,
+        reason_hash_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `CreateEdge` payload.
+    ///
+    /// `ace.finance.pledge` and `ace.invoice.credit-note-of` are managed by
+    /// `ace_buildGraphPledge` / `ace_buildGraphApplyCredit` and are rejected here.
+    #[allow(clippy::too_many_arguments)]
+    #[method(name = "ace_buildGraphCreateEdge")]
+    fn build_graph_create_edge(
+        &self,
+        parent_id_hex: String,
+        child_id_hex: String,
+        relation_namespace: String,
+        relation_name: String,
+        relation_version: u32,
+        schema_id_hex: String,
+        amount: String,
+        currency: String,
+        payload_hash_hex: String,
+        salt_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `RevokeEdge` payload.
+    #[method(name = "ace_buildGraphRevokeEdge")]
+    fn build_graph_revoke_edge(
+        &self,
+        edge_id_hex: String,
+        reason_hash_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `Pledge` payload (consensus-checked anti-double-financing).
+    #[method(name = "ace_buildGraphPledge")]
+    fn build_graph_pledge(
+        &self,
+        doc_id_hex: String,
+        financing_doc_id_hex: String,
+        amount: String,
+        currency: String,
+        salt_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `ReleasePledge` payload.
+    #[method(name = "ace_buildGraphReleasePledge")]
+    fn build_graph_release_pledge(
+        &self,
+        doc_id_hex: String,
+        edge_id_hex: String,
+    ) -> RpcResult<serde_json::Value>;
+
+    /// Build unsigned graph `ApplyCredit` payload (reduces the financing base).
+    #[method(name = "ace_buildGraphApplyCredit")]
+    fn build_graph_apply_credit(
+        &self,
+        invoice_id_hex: String,
+        credit_id_hex: String,
+        amount: String,
+        currency: String,
+        salt_hex: String,
     ) -> RpcResult<serde_json::Value>;
 
     /// Store a one-time encrypted contact handoff blob (testnet bootstrap).
@@ -3121,13 +3279,16 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             private_notes_pool_default_closed: false,
             bitvm_production_allowed: false,
             native_nft: true,
+            native_graph: true,
             pq_sealed_nft: true,
             notes: "ACE native + EVM eth_* ready. Solana-named methods are a thin subset \
                     (not full solana-web3.js). Move/Aptos/Sui JSON-RPC namespaces are absent \
                     — use ace_submitSignedPayload / Move opcodes. Private-note pool stays \
                     closed unless genesis/config opens it. BitVM production_allowed=false. \
                     Native NFT Phase 1: Unique721 + on-chain PQ envelopes ≤512KiB \
-                    (acegf-hybrid-kem-v3 only; no UriPointer large-blob mint)."
+                    (acegf-hybrid-kem-v3 only; no UriPointer large-blob mint). \
+                    Native graph: documents + typed edges with consensus-checked \
+                    financing exposure."
                 .into(),
         })
     }
@@ -3506,6 +3667,135 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             "count": items.len(),
             "items": items,
         }))
+    }
+
+    fn get_graph_document(&self, doc_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
+        let doc_id = parse_hex32(&doc_id_hex, "doc_id")?;
+        let state = self.shared.state.read();
+        Ok(ace_n_vm::graph::get_document(state.default_shard(), &doc_id)
+            .map(|doc| graph_document_json(&doc, self.shared.chain_id)))
+    }
+
+    fn get_graph_document_by_identity(
+        &self,
+        issuer_idcom_hex: String,
+        legal_id: String,
+        doc_number: String,
+        currency: String,
+    ) -> RpcResult<Option<serde_json::Value>> {
+        let issuer = parse_id_com(&issuer_idcom_hex)?.0;
+        let state = self.shared.state.read();
+        Ok(ace_n_vm::graph::get_document_by_identity(
+            state.default_shard(),
+            &issuer,
+            &legal_id,
+            &doc_number,
+            &currency,
+        )
+        .map(|doc| graph_document_json(&doc, self.shared.chain_id)))
+    }
+
+    fn get_graph_edge(&self, edge_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
+        let edge_id = parse_hex32(&edge_id_hex, "edge_id")?;
+        let state = self.shared.state.read();
+        Ok(ace_n_vm::graph::get_edge(state.default_shard(), &edge_id)
+            .map(|edge| graph_edge_json(&edge, self.shared.chain_id)))
+    }
+
+    fn get_graph_edges_by_parent(&self, doc_id_hex: String) -> RpcResult<serde_json::Value> {
+        let doc_id = parse_hex32(&doc_id_hex, "parent")?;
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_edges_by_parent(state.default_shard(), &doc_id)
+                .iter()
+                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_edges_by_child(&self, doc_id_hex: String) -> RpcResult<serde_json::Value> {
+        let doc_id = parse_hex32(&doc_id_hex, "child")?;
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_edges_by_child(state.default_shard(), &doc_id)
+                .iter()
+                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_edges_by_relation(
+        &self,
+        relation_id_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let relation_id = parse_hex32(&relation_id_hex, "relation_id")?;
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_edges_by_relation(state.default_shard(), &relation_id)
+                .iter()
+                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_documents_by_issuer(
+        &self,
+        issuer_idcom_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let issuer = parse_id_com(&issuer_idcom_hex)?.0;
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_documents_by_issuer(state.default_shard(), &issuer)
+                .iter()
+                .map(|doc| graph_document_json(doc, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_documents_by_subject(
+        &self,
+        subject_idcom_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let subject = parse_id_com(&subject_idcom_hex)?.0;
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_documents_by_subject(state.default_shard(), &subject)
+                .iter()
+                .map(|doc| graph_document_json(doc, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_schema(&self, schema_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
+        let schema_id = parse_hex32(&schema_id_hex, "schema_id")?;
+        let state = self.shared.state.read();
+        Ok(ace_n_vm::graph::get_schema(state.default_shard(), &schema_id)
+            .map(|schema| graph_schema_json(&schema, self.shared.chain_id)))
+    }
+
+    fn get_graph_schemas(&self) -> RpcResult<serde_json::Value> {
+        let state = self.shared.state.read();
+        let items: Vec<serde_json::Value> =
+            ace_n_vm::graph::list_schemas(state.default_shard())
+                .iter()
+                .map(|schema| graph_schema_json(schema, self.shared.chain_id))
+                .collect();
+        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+    }
+
+    fn get_graph_exposure(&self, doc_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
+        let doc_id = parse_hex32(&doc_id_hex, "doc_id")?;
+        let state = self.shared.state.read();
+        Ok(ace_n_vm::graph::get_exposure(state.default_shard(), &doc_id)
+            .map(|exposure| {
+                serde_json::json!({
+                    "doc_id_hex": hex::encode(doc_id),
+                    "financing_base": exposure.financing_base.to_string(),
+                    "financed_amount": exposure.financed_amount.to_string(),
+                    "available": (exposure.financing_base.saturating_sub(exposure.financed_amount))
+                        .to_string(),
+                })
+            }))
     }
 
     fn get_transaction_by_hash(
@@ -5617,6 +5907,305 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         }))
     }
 
+    fn build_graph_register_schema(
+        &self,
+        namespace: String,
+        name: String,
+        schema_version: u32,
+        definition: String,
+        validator_id_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        if namespace.trim().is_empty() || name.trim().is_empty() || schema_version == 0 {
+            return Err(RpcError::InvalidParameter(
+                "namespace, name and a non-zero schema_version are required".into(),
+            )
+            .into());
+        }
+        if definition.is_empty()
+            || definition.len() > ace_n_vm::graph::MAX_SCHEMA_DEFINITION_BYTES
+        {
+            return Err(RpcError::InvalidParameter(format!(
+                "schema definition must be 1..={} bytes",
+                ace_n_vm::graph::MAX_SCHEMA_DEFINITION_BYTES
+            ))
+            .into());
+        }
+        let validator_id = if validator_id_hex.trim().is_empty() {
+            [0u8; 32]
+        } else {
+            parse_hex32(&validator_id_hex, "validator_id")?
+        };
+        let (schema_id, payload) = ace_n_vm::graph::build_register_schema_payload(
+            namespace.trim(),
+            name.trim(),
+            schema_version,
+            &definition,
+            &validator_id,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "schema_id_hex": hex::encode(schema_id),
+        }))
+    }
+
+    fn build_graph_create_document(
+        &self,
+        issuer_idcom_hex: String,
+        schema_id_hex: String,
+        subject_idcom_hex: String,
+        doc_type: String,
+        legal_id: String,
+        doc_number: String,
+        currency: String,
+        face_amount: String,
+        financing_base: String,
+        issued_at: u64,
+        due_at: u64,
+        payload_hash_hex: String,
+        payload_uri: String,
+    ) -> RpcResult<serde_json::Value> {
+        let issuer = parse_id_com(&issuer_idcom_hex)?.0;
+        let subject = parse_id_com(&subject_idcom_hex)?.0;
+        let schema_id = parse_hex32(&schema_id_hex, "schema_id")?;
+        let face_amount = parse_u128_decimal(&face_amount, "face_amount")?;
+        let financing_base = parse_u128_decimal(&financing_base, "financing_base")?;
+        if financing_base > face_amount {
+            return Err(RpcError::InvalidParameter(
+                "financing_base exceeds face_amount".into(),
+            )
+            .into());
+        }
+        if due_at != 0 && due_at < issued_at {
+            return Err(RpcError::InvalidParameter("due_at precedes issued_at".into()).into());
+        }
+        let payload_hash = parse_hex32(&payload_hash_hex, "payload_hash")?;
+        let (schema_version, schema_hash, schema_name) = {
+            let state = self.shared.state.read();
+            let schema = ace_n_vm::graph::get_schema(state.default_shard(), &schema_id)
+                .ok_or_else(|| RpcError::InvalidParameter("unknown graph schema".into()))?;
+            (schema.schema_version, schema.schema_hash, schema.name)
+        };
+        let (doc_id, payload) = ace_n_vm::graph::build_create_document_payload(
+            &schema_id,
+            schema_version,
+            &schema_hash,
+            &issuer,
+            &subject,
+            &doc_type,
+            &legal_id,
+            &doc_number,
+            &currency,
+            face_amount,
+            financing_base,
+            issued_at,
+            due_at,
+            &payload_hash,
+            &payload_uri,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "doc_id_hex": hex::encode(doc_id),
+            "schema_id_hex": hex::encode(schema_id),
+            "schema_name": schema_name,
+            "schema_version": schema_version,
+            "schema_hash": hex::encode(schema_hash),
+        }))
+    }
+
+    fn build_graph_update_document_status(
+        &self,
+        doc_id_hex: String,
+        new_status: u8,
+        reason_hash_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        if new_status > ace_n_vm::graph::DOC_STATUS_VOIDED {
+            return Err(RpcError::InvalidParameter("unknown document status".into()).into());
+        }
+        let doc_id = parse_hex32(&doc_id_hex, "doc_id")?;
+        let reason_hash = parse_optional_hex32(&reason_hash_hex, "reason_hash")?;
+        let payload = ace_n_vm::graph::build_update_document_status_payload(
+            &doc_id,
+            new_status,
+            &reason_hash,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "doc_id_hex": hex::encode(doc_id),
+        }))
+    }
+
+    fn build_graph_create_edge(
+        &self,
+        parent_id_hex: String,
+        child_id_hex: String,
+        relation_namespace: String,
+        relation_name: String,
+        relation_version: u32,
+        schema_id_hex: String,
+        amount: String,
+        currency: String,
+        payload_hash_hex: String,
+        salt_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let parent = parse_hex32(&parent_id_hex, "parent")?;
+        let child = parse_hex32(&child_id_hex, "child")?;
+        if parent == child {
+            return Err(RpcError::InvalidParameter(
+                "an edge cannot point a document at itself".into(),
+            )
+            .into());
+        }
+        let amount = parse_u128_decimal(&amount, "amount")?;
+        if amount != 0 {
+            return Err(RpcError::InvalidParameter(
+                "CreateEdge cannot carry an amount; use Pledge or ApplyCredit".into(),
+            )
+            .into());
+        }
+        let payload_hash = parse_hex32(&payload_hash_hex, "payload_hash")?;
+        let salt = parse_hex32(&salt_hex, "salt")?;
+        let relation = ace_n_vm::graph::relation_id(
+            relation_namespace.trim(),
+            relation_name.trim(),
+            relation_version,
+        );
+        let pledge = ace_n_vm::graph::relation_id(
+            ace_n_vm::graph::REL_FINANCE_PLEDGE.0,
+            ace_n_vm::graph::REL_FINANCE_PLEDGE.1,
+            ace_n_vm::graph::REL_FINANCE_PLEDGE.2,
+        );
+        let credit = ace_n_vm::graph::relation_id(
+            ace_n_vm::graph::REL_INVOICE_CREDIT_NOTE.0,
+            ace_n_vm::graph::REL_INVOICE_CREDIT_NOTE.1,
+            ace_n_vm::graph::REL_INVOICE_CREDIT_NOTE.2,
+        );
+        if relation == pledge || relation == credit {
+            return Err(RpcError::InvalidParameter(
+                "managed relation: use ace_buildGraphPledge or ace_buildGraphApplyCredit".into(),
+            )
+            .into());
+        }
+        let schema_id = parse_hex32(&schema_id_hex, "schema_id")?;
+        let (schema_version, schema_hash) = {
+            let state = self.shared.state.read();
+            let schema = ace_n_vm::graph::get_schema(state.default_shard(), &schema_id)
+                .ok_or_else(|| RpcError::InvalidParameter("unknown graph schema".into()))?;
+            (schema.schema_version, schema.schema_hash)
+        };
+        let (edge_id, payload) = ace_n_vm::graph::build_create_edge_payload(
+            &parent,
+            &child,
+            &relation,
+            relation_namespace.trim(),
+            relation_name.trim(),
+            relation_version,
+            &schema_id,
+            schema_version,
+            &schema_hash,
+            amount,
+            &currency,
+            &payload_hash,
+            &salt,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "edge_id_hex": hex::encode(edge_id),
+            "relation_id_hex": hex::encode(relation),
+        }))
+    }
+
+    fn build_graph_revoke_edge(
+        &self,
+        edge_id_hex: String,
+        reason_hash_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let edge_id = parse_hex32(&edge_id_hex, "edge_id")?;
+        let reason_hash = parse_optional_hex32(&reason_hash_hex, "reason_hash")?;
+        let payload =
+            ace_n_vm::graph::build_revoke_edge_payload(&edge_id, &reason_hash);
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "edge_id_hex": hex::encode(edge_id),
+        }))
+    }
+
+    fn build_graph_pledge(
+        &self,
+        doc_id_hex: String,
+        financing_doc_id_hex: String,
+        amount: String,
+        currency: String,
+        salt_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let doc_id = parse_hex32(&doc_id_hex, "doc_id")?;
+        let financing_doc_id = parse_hex32(&financing_doc_id_hex, "financing_doc_id")?;
+        if doc_id == financing_doc_id {
+            return Err(RpcError::InvalidParameter(
+                "a pledge must point at a separate financing document".into(),
+            )
+            .into());
+        }
+        let amount = parse_u128_decimal(&amount, "amount")?;
+        let salt = parse_hex32(&salt_hex, "salt")?;
+        let (edge_id, payload) = ace_n_vm::graph::build_pledge_payload(
+            &doc_id,
+            &financing_doc_id,
+            amount,
+            &currency,
+            &salt,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "edge_id_hex": hex::encode(edge_id),
+        }))
+    }
+
+    fn build_graph_release_pledge(
+        &self,
+        doc_id_hex: String,
+        edge_id_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let doc_id = parse_hex32(&doc_id_hex, "doc_id")?;
+        let edge_id = parse_hex32(&edge_id_hex, "edge_id")?;
+        let payload = ace_n_vm::graph::build_release_pledge_payload(&doc_id, &edge_id);
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "doc_id_hex": hex::encode(doc_id),
+            "edge_id_hex": hex::encode(edge_id),
+        }))
+    }
+
+    fn build_graph_apply_credit(
+        &self,
+        invoice_id_hex: String,
+        credit_id_hex: String,
+        amount: String,
+        currency: String,
+        salt_hex: String,
+    ) -> RpcResult<serde_json::Value> {
+        let invoice_id = parse_hex32(&invoice_id_hex, "invoice_id")?;
+        let credit_id = parse_hex32(&credit_id_hex, "credit_id")?;
+        if invoice_id == credit_id {
+            return Err(RpcError::InvalidParameter(
+                "a credit note must be a separate document".into(),
+            )
+            .into());
+        }
+        let amount = parse_u128_decimal(&amount, "amount")?;
+        let salt = parse_hex32(&salt_hex, "salt")?;
+        let (edge_id, payload) = ace_n_vm::graph::build_apply_credit_payload(
+            &invoice_id,
+            &credit_id,
+            amount,
+            &currency,
+            &salt,
+        );
+        Ok(serde_json::json!({
+            "payload_hex": hex::encode(payload),
+            "edge_id_hex": hex::encode(edge_id),
+        }))
+    }
+
     fn put_contact_handoff(
         &self,
         ciphertext_hex: String,
@@ -6620,8 +7209,86 @@ fn parse_id_com(raw: &str) -> Result<AccountId, RpcError> {
         .map_err(|e| RpcError::InvalidParameter(e.to_string()))
 }
 
+fn parse_optional_hex32(raw: &str, field: &str) -> Result<[u8; 32], RpcError> {
+    if raw.trim().is_empty() {
+        Ok([0u8; 32])
+    } else {
+        parse_hex32(raw, field)
+    }
+}
+
+fn graph_schema_json(schema: &ace_n_vm::graph::GraphSchema, chain_id: u32) -> serde_json::Value {
+    serde_json::json!({
+        "schema_id_hex": hex::encode(schema.schema_id),
+        "namespace": schema.namespace,
+        "name": schema.name,
+        "schema_version": schema.schema_version,
+        "schema_hash": hex::encode(schema.schema_hash),
+        "owner": optional_account_str(&schema.owner, chain_id),
+        "validator_id": optional_account_str(&schema.validator_id, chain_id),
+        "definition": schema.definition,
+        "created_at": schema.created_at,
+    })
+}
+
+fn graph_document_json(
+    doc: &ace_n_vm::graph::GraphDocument,
+    chain_id: u32,
+) -> serde_json::Value {
+    serde_json::json!({
+        "doc_id_hex": hex::encode(doc.doc_id),
+        "schema_id_hex": hex::encode(doc.schema_id),
+        "schema_version": doc.schema_version,
+        "schema_hash": hex::encode(doc.schema_hash),
+        "doc_type": doc.doc_type,
+        "issuer_idcom": native_account_str(&doc.issuer, chain_id),
+        "subject_idcom": optional_account_str(&doc.subject, chain_id),
+        "legal_id": doc.legal_id,
+        "doc_number": doc.doc_number,
+        "currency": doc.currency,
+        "face_amount": doc.face_amount.to_string(),
+        "financing_base": doc.financing_base.to_string(),
+        "financed_amount": doc.financed_amount.to_string(),
+        "credited_amount": doc.credited_amount.to_string(),
+        "issued_at": doc.issued_at,
+        "due_at": doc.due_at,
+        "status": doc.status,
+        "payload_hash": hex::encode(doc.payload_hash),
+        "payload_uri": doc.payload_uri,
+        "created_at": doc.created_at,
+        "dag_depth": doc.dag_depth,
+        "accepted": doc.accepted,
+    })
+}
+
+fn graph_edge_json(edge: &ace_n_vm::graph::GraphEdge, chain_id: u32) -> serde_json::Value {
+    serde_json::json!({
+        "edge_id_hex": hex::encode(edge.edge_id),
+        "parent_hex": hex::encode(edge.parent),
+        "child_hex": hex::encode(edge.child),
+        "relation_id_hex": hex::encode(edge.relation_id),
+        "relation_namespace": edge.relation_namespace,
+        "relation_name": edge.relation_name,
+        "relation_version": edge.relation_version,
+        "schema_id_hex": hex::encode(edge.schema_id),
+        "schema_version": edge.schema_version,
+        "schema_hash": hex::encode(edge.schema_hash),
+        "amount": edge.amount.to_string(),
+        "currency": edge.currency,
+        "status": edge.status,
+        "creator_idcom": native_account_str(&edge.creator, chain_id),
+        "payload_hash": hex::encode(edge.payload_hash),
+        "salt": hex::encode(edge.salt),
+        "created_at": edge.created_at,
+    })
+}
+
 fn native_account_str(id: &[u8; 32], chain_id: u32) -> String {
     encode_native_address(id, network_for_chain_id(chain_id))
+}
+
+fn optional_account_str(id: &[u8; 32], chain_id: u32) -> Option<String> {
+    (*id != [0u8; 32]).then(|| native_account_str(id, chain_id))
 }
 
 /// Index / lookup key for native accounts: lowercase 32-byte hex, whether the

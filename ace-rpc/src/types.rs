@@ -168,6 +168,9 @@ pub struct RpcCapabilities {
     pub bitvm_production_allowed: bool,
     /// Native Unique721 NFT program (Phase 1 on-chain envelopes).
     pub native_nft: bool,
+    /// Native thin-graph document/edge program (`0x04`): schemas, documents,
+    /// relations, pledge exposure.
+    pub native_graph: bool,
     /// Encrypted NFT path requires acegf-hybrid-kem-v3 (X25519 + ML-KEM-768).
     pub pq_sealed_nft: bool,
     pub notes: String,

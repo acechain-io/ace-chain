@@ -50,6 +50,7 @@ impl ProgramRegistry {
         reg.register(Box::new(SystemProgram));
         reg.register(Box::new(TokenProgram));
         reg.register(Box::new(NftProgram));
+        reg.register(Box::new(crate::graph::GraphProgram));
         reg
     }
 
@@ -82,6 +83,13 @@ pub const TOKEN_PROGRAM_ID: [u8; 32] = {
 pub const NFT_PROGRAM_ID: [u8; 32] = {
     let mut id = [0u8; 32];
     id[31] = 0x03;
+    id
+};
+
+/// Graph Program: `[0..0, 0x04]` (thin document/edge graph; sibling of NftProgram).
+pub const GRAPH_PROGRAM_ID: [u8; 32] = {
+    let mut id = [0u8; 32];
+    id[31] = 0x04;
     id
 };
 

@@ -425,6 +425,10 @@ pub fn extract_write_set_with_state(tx: &Transaction, state: Option<&StateTree>)
                 set.insert(crate::nft_runtime::nft_program_account_id());
                 return WriteSet::Accounts(set);
             }
+            if program_id == crate::svm::programs::GRAPH_PROGRAM_ID {
+                set.insert(crate::graph::graph_program_account_id());
+                return WriteSet::Accounts(set);
+            }
             if program_id == crate::svm::programs::SYSTEM_PROGRAM_ID {
                 return WriteSet::Accounts(set);
             }

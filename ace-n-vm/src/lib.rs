@@ -24,6 +24,7 @@ pub mod dispatcher;
 pub mod encrypted_message_anti_phish;
 pub mod error;
 pub mod evm;
+pub mod graph;
 pub mod native;
 pub mod nft_content_types;
 pub mod nft_runtime;
