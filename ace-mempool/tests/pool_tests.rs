@@ -1810,20 +1810,21 @@ fn control_ops_report_their_account_nonce() {
 }
 
 #[test]
-fn an_atomic_batch_is_refused_on_every_admission_path_before_its_activation() {
-    // An EVM transfer (0x12) in a batch on the testnet, which has no activation slot for batches yet.
+fn an_atomic_batch_is_admitted_on_every_admission_path_after_activation() {
+    // An EVM transfer (0x12) in a batch on the testnet, which applies batches from slot 0 (decided 2026-12-12).
     let mut call = vec![0x12];
     call.extend_from_slice(&[0u8; 20]);
     call.extend_from_slice(&0u64.to_le_bytes());
     let payload = TransactionOp::AtomicBatch { nonce: 0, calls: vec![call] }.encode();
-    let pool = Mempool::new(MempoolConfig::default());
-    for (path, result) in [
-        ("local", pool.insert(make_valid_tx(&payload)).map(|_| ())),
-        ("preverified", pool.insert_preverified(make_valid_tx(&payload)).map(|_| ())),
-        ("relay", pool.insert_relay(make_valid_tx(&payload)).map(|_| ())),
-    ] {
-        let err = result.expect_err(path);
-        assert!(err.to_string().contains("not active"), "{path}: {err}");
+    let tx = make_valid_tx(&payload);
+    for path in ["local", "preverified", "relay"] {
+        let pool = Mempool::new(MempoolConfig::default());
+        let result = match path {
+            "local" => pool.insert(tx.clone()).map(|_| ()),
+            "preverified" => pool.insert_preverified(tx.clone()).map(|_| ()),
+            _ => pool.insert_relay(tx.clone()).map(|_| ()),
+        };
+        result.unwrap_or_else(|err| panic!("{path}: {err}"));
     }
 }
 

@@ -14121,8 +14121,8 @@ fn execute_transactions_with_fees<B: BlockStore>(
                 ));
             }
 
-            // Atomic batches apply on mainnet and testnet only from their activation slots, on other chains from
-            // genesis (`atomic_batch_active`). Before they apply, fail one here, before the fee: an 0x69 payload
+            // Atomic batches apply from slot 0 on mainnet and testnet (decided 2026-12-12), from genesis on other
+            // chains (`atomic_batch_active`). Before they apply, fail one here, before the fee: an 0x69 payload
             // used to fail as an unknown opcode with its fee refunded, so a replayed testnet history keeps the same
             // state.
             if tx.payload.first() == Some(&ace_engine::executor::OP_ATOMIC_BATCH)
@@ -19209,8 +19209,7 @@ impl BtcHardFinalityCursor {
     }
 }
 
-/// Least `ACE_HISTORY_RETENTION_SLOTS` a node accepts: one day of 500 ms slots
-/// (docs/plans/FULL_NODE_HISTORY_PRUNING_zh.md, decision 3).
+/// Least `ACE_HISTORY_RETENTION_SLOTS` a node accepts: one day of 500 ms slots.
 const MIN_HISTORY_RETENTION_SLOTS: u64 = 172_800;
 /// Time between pruning passes.
 const HISTORY_PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
@@ -29346,13 +29345,12 @@ mod tests {
     }
 
     #[test]
-    fn an_atomic_batch_before_its_activation_fails_before_the_fee_and_changes_nothing() {
-        // Testnet and mainnet: neither has an activation slot yet.
+    fn an_atomic_batch_applies_from_genesis_on_testnet_and_mainnet() {
+        // Both public networks open batches from slot 0 (decided 2026-12-12).
         for chain_id in [DEFAULT_CHAIN_ID, 122_776] {
             let (before, receipt, after) = run_atomic_batch(chain_id, vec![atomic_batch_evm_transfer(0)]);
-            assert!(!receipt.success);
-            assert!(receipt.error.unwrap_or_default().contains("not active"));
-            assert_eq!(after.compute_root(), before.compute_root(), "chain {chain_id}");
+            assert!(receipt.success, "chain {chain_id}: {:?}", receipt.error);
+            assert_ne!(after.compute_root(), before.compute_root(), "chain {chain_id}");
         }
     }
 

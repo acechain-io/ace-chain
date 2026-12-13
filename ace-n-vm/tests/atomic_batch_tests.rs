@@ -201,10 +201,15 @@ fn a_batch_declares_the_gas_of_all_its_evm_calls_and_runs_alone() {
 }
 
 #[test]
-fn atomic_batches_wait_for_their_activation_on_mainnet_and_testnet() {
-    // Neither has an activation slot until the security review of the wider ZK-ACE authorization has passed.
-    assert!(!ace_runtime::config::atomic_batch_active(&Domain::new(122_766, 9_000_000)));
-    assert!(!ace_runtime::config::atomic_batch_active(&Domain::new(122_776, 9_000_000)));
+fn atomic_batches_apply_from_genesis_on_mainnet_testnet_and_development_chains() {
+    // Both public networks open atomic batches from slot 0 (decided 2026-12-12).
+    for chain_id in [122_766, 122_776] {
+        let domain = Domain::new(chain_id, 9_000_000);
+        assert!(
+            ace_runtime::config::atomic_batch_active(&domain),
+            "chain {chain_id}"
+        );
+    }
     // Development chains start with them.
     assert!(ace_runtime::config::atomic_batch_active(&Domain::new(1, 0)));
 }

@@ -69,7 +69,7 @@ impl TransactionValidator {
             });
         }
 
-        // Check 5: an atomic batch before its activation slot (`atomic_batch_active`, decided 2026-11-23).
+        // Check 5: an atomic batch before its activation slot (`atomic_batch_active`, decided 2026-12-12).
         // Defence in depth across two independent boundaries:
         // - the consensus rule in node execution (`execute_transactions_with_fees`, Phase 1) fails such a batch
         //   before the fee, so a proposer that skips this mempool cannot include one with any effect;

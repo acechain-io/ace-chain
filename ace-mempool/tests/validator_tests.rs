@@ -200,15 +200,18 @@ fn an_atomic_batch_declaring_more_evm_gas_than_a_block_holds_is_refused() {
 }
 
 #[test]
-fn an_atomic_batch_is_refused_at_admission_until_its_activation() {
-    let payload = TransactionOp::AtomicBatch { nonce: 0, calls: vec![evm_call_declaring(21_000)] }.encode();
-    // Mainnet and testnet have no activation slot yet; every admission path, relays included, runs this check.
-    for chain_id in [122_776u32, 122_766] {
-        let tx = make_tx_with_hash_and_chain(&payload, correct_hash(&payload), chain_id);
-        let err = TransactionValidator::validate(&tx, chain_id, 0).unwrap_err();
-        assert!(err.to_string().contains("not active"), "chain {chain_id}: {err}");
+fn an_atomic_batch_is_admitted_when_its_activation_has_passed() {
+    let payload = TransactionOp::AtomicBatch {
+        nonce: 0,
+        calls: vec![evm_call_declaring(21_000)],
     }
-    // A development chain has them from genesis.
-    let tx = make_tx_with_hash_and_chain(&payload, correct_hash(&payload), 1);
-    assert!(TransactionValidator::validate(&tx, 1, 0).is_ok());
+    .encode();
+    // Mainnet, testnet and development chains apply batches from slot 0 (decided 2026-12-12).
+    for chain_id in [122_776u32, 122_766, 1] {
+        let tx = make_tx_with_hash_and_chain(&payload, correct_hash(&payload), chain_id);
+        assert!(
+            TransactionValidator::validate(&tx, chain_id, 0).is_ok(),
+            "chain {chain_id}"
+        );
+    }
 }

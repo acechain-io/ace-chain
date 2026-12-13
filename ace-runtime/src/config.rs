@@ -345,11 +345,10 @@ pub fn rules_2026_11_21_active(domain: &crate::types::attestation::Domain) -> bo
 const MAINNET_CHAIN_ID: u32 = 122_776;
 
 /// Mainnet and testnet slots from which atomic cross-VM batches (`OP_ATOMIC_BATCH`)
-/// apply. None on both: a batch lets a ZK-ACE proof authorize EVM, TVM,
-/// SVM and Move calls, and that wider authorization opens only after a dedicated security review (decided
-/// 2026-11-23). Set the mainnet slot once the review has passed.
-const MAINNET_ATOMIC_BATCH_SLOT: Option<u64> = None;
-const TESTNET_ATOMIC_BATCH_SLOT: Option<u64> = None;
+/// apply. Both apply from slot 0 (decided 2026-12-12): a batch lets a ZK-ACE
+/// proof authorize EVM, TVM, SVM and Move calls.
+const MAINNET_ATOMIC_BATCH_SLOT: Option<u64> = Some(0);
+const TESTNET_ATOMIC_BATCH_SLOT: Option<u64> = Some(0);
 
 /// Whether atomic cross-VM batches apply to a transaction signed under `domain`: from their activation slot on
 /// mainnet and testnet, from genesis on any other (development) chain.
