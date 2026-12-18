@@ -53,9 +53,9 @@ pub const TAG_HFI_CLAIM_TRANSCRIPT: M31 = M31(0x5a4b_0204);
 /// (`ace_private_note::poseidon::Domain`) is `TAG_PRIVATE_NOTE_BASE + d`.
 pub const TAG_PRIVATE_NOTE_BASE: u32 = 0x5a4b_0300;
 /// Highest private-note domain number.
-pub const PRIVATE_NOTE_MAX_DOMAIN: u32 = 16;
+pub const PRIVATE_NOTE_MAX_DOMAIN: u32 = 17;
 
-/// Tag of private-note protocol domain `domain` (1..=16).
+/// Tag of private-note protocol domain `domain` (1..=17).
 pub const fn private_note_tag(domain: u32) -> M31 {
     assert!(domain >= 1 && domain <= PRIVATE_NOTE_MAX_DOMAIN);
     M31(TAG_PRIVATE_NOTE_BASE + domain)

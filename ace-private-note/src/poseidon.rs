@@ -45,6 +45,10 @@ pub enum Domain {
     NullifierKeyCommitment = 14,
     /// Deterministic Sapling-style dummy slot material (arity padding).
     DummySlot = 15,
+    /// Instrument note. Same opening layout as [`Self::NoteCommitment`], different
+    /// tag, so a face amount cannot be opened as pool money. `rho` is the
+    /// document commitment.
+    InstrumentNote = 17,
     /// On-chain VC issuer attestation leaf (not absorbed by the spend AIR).
     ///
     /// `Poseidon(VcAttestation, policy_pseudonym, attribute_gate, epoch, op_class)`.
@@ -102,6 +106,26 @@ pub fn note_commitment(
     hash(
         Domain::NoteCommitment,
         &[asset_id, owner_commitment, rho, rseed],
+        &[amount],
+    )
+}
+
+/// Commitment of an instrument note.
+///
+/// The element order matches [`note_commitment`]. Only the domain tag differs.
+/// `document` occupies the `rho` position: it stays in the opening, and the
+/// public statement sees only this digest. Its first field limb must be
+/// nonzero; that is the limb the circuit checks.
+pub fn instrument_note_commitment(
+    asset_id: [u8; 32],
+    amount: u64,
+    owner_commitment: [u8; 32],
+    document: [u8; 32],
+    rseed: [u8; 32],
+) -> [u8; 32] {
+    hash(
+        Domain::InstrumentNote,
+        &[asset_id, owner_commitment, document, rseed],
         &[amount],
     )
 }

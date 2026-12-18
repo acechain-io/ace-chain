@@ -8,6 +8,30 @@ pub enum AmountError {
     Overflow,
 }
 
+/// High bit of an instrument amount. Clear means the low 63 bits are the
+/// remaining claim. Set means they are the amount the payee owes back.
+pub const INSTRUMENT_REFUND_FLAG: u64 = 1 << 63;
+
+/// The next instrument amount after applying `paid` to an open claim.
+///
+/// `paid` is what the payee's money note receives. No change note is created:
+/// whatever the payment note held beyond the fee is `paid`. When `paid` exceeds
+/// the remaining claim, the successor records the excess as refund due and the
+/// claim goes to zero. A later refund is another payment plus another instrument.
+pub fn settle_instrument(remaining: u64, paid: u64) -> Result<u64, AmountError> {
+    if remaining == 0 || remaining >= INSTRUMENT_REFUND_FLAG {
+        return Err(AmountError::NotConserved);
+    }
+    if paid == 0 || paid >= INSTRUMENT_REFUND_FLAG {
+        return Err(AmountError::NotConserved);
+    }
+    if paid <= remaining {
+        Ok(remaining - paid)
+    } else {
+        Ok((paid - remaining) | INSTRUMENT_REFUND_FLAG)
+    }
+}
+
 /// Check `sum(inputs) = sum(outputs) + fee + public_amount` without wrapping.
 pub fn conserve(
     inputs: &[u64],
@@ -36,6 +60,20 @@ pub fn conserve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settlement_keeps_the_remainder_or_records_the_refund() {
+        assert_eq!(settle_instrument(1_000, 800).unwrap(), 200);
+        assert_eq!(settle_instrument(1_000, 1_000).unwrap(), 0);
+        assert_eq!(
+            settle_instrument(1_000, 1_300).unwrap(),
+            300 | INSTRUMENT_REFUND_FLAG
+        );
+        assert!(settle_instrument(0, 1).is_err());
+        assert!(settle_instrument(1, 0).is_err());
+        assert!(settle_instrument(INSTRUMENT_REFUND_FLAG, 1).is_err());
+        assert!(settle_instrument(1, INSTRUMENT_REFUND_FLAG).is_err());
+    }
 
     #[test]
     fn conservation_is_exact() {

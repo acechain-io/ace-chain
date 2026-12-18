@@ -86,17 +86,16 @@ fn outputs_from_drafts(
     Ok(outputs)
 }
 
-/// Pack a bound transfer proof into a consensus [`PrivateTransfer`].
-pub fn private_transfer_from_bound(
+fn pool_spend_from_bound(
     bound: &BoundPrivateNoteSpend,
     asset_id: PrivateAssetId,
     encrypted_outputs: &[EncryptedOutputDraft],
 ) -> Result<PrivateTransfer, String> {
-    if bound.kind != SpendKind::Transfer {
-        return Err("expected a transfer spend".into());
-    }
     if bound.public_amount != 0 {
-        return Err("a transfer must not release a public amount".into());
+        return Err("a pool spend must not release a public amount".into());
+    }
+    if bound.transparent_destination != [0u8; 32] {
+        return Err("a pool spend must omit transparent_destination".into());
     }
     Ok(PrivateTransfer {
         asset_id,
@@ -110,6 +109,18 @@ pub fn private_transfer_from_bound(
         operation_class: 0,
         trusted_issuer_root: [0u8; 32],
     })
+}
+
+/// Pack a bound transfer proof into a consensus [`PrivateTransfer`].
+pub fn private_transfer_from_bound(
+    bound: &BoundPrivateNoteSpend,
+    asset_id: PrivateAssetId,
+    encrypted_outputs: &[EncryptedOutputDraft],
+) -> Result<PrivateTransfer, String> {
+    if bound.kind != SpendKind::Transfer {
+        return Err("expected a transfer spend".into());
+    }
+    pool_spend_from_bound(bound, asset_id, encrypted_outputs)
 }
 
 /// Pack a bound unshield proof into a consensus [`Unshield`].
@@ -176,6 +187,18 @@ pub fn pack_private_note_op(
                 &encrypted_outputs,
             )?))
         }
+        SpendKind::Settlement => {
+            Ok(PrivateNoteOp::Settlement(pool_spend_from_bound(
+                bound,
+                asset_id,
+                &encrypted_outputs,
+            )?))
+        }
+        SpendKind::Issue => Ok(PrivateNoteOp::Issue(pool_spend_from_bound(
+            bound,
+            asset_id,
+            &encrypted_outputs,
+        )?)),
         SpendKind::Unshield => {
             let destination = to_idcom.ok_or("unshield requires transparent destination")?;
             Ok(PrivateNoteOp::Unshield(private_unshield_from_bound(

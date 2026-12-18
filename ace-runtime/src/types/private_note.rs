@@ -81,11 +81,16 @@ pub use ace_private_note::CANONICAL_AMOUNT_CIRCUIT_ID as PRIVATE_NOTE_V10_CIRCUI
 /// v11 is v10 with a two-bit outflow carry per amount limb.
 pub use ace_private_note::OUTFLOW_CARRY_CIRCUIT_ID as PRIVATE_NOTE_V11_CIRCUIT_ID;
 
+/// v12 is v11 plus instrument issue and settlement. A new chain still schedules
+/// v11 before opening the pool; v12 is a later rotation.
+pub use ace_private_note::INSTRUMENT_SETTLEMENT_CIRCUIT_ID as PRIVATE_NOTE_V12_CIRCUIT_ID;
+
 pub fn supported_private_note_circuit(id: &[u8; 32]) -> bool {
     *id == PRIVATE_NOTE_ZKACE_STARK_CIRCUIT_ID
         || *id == PRIVATE_NOTE_V9_CIRCUIT_ID
         || *id == PRIVATE_NOTE_V10_CIRCUIT_ID
         || *id == PRIVATE_NOTE_V11_CIRCUIT_ID
+        || *id == PRIVATE_NOTE_V12_CIRCUIT_ID
 }
 
 /// Upper bound on a serialized Circle STARK private-note proof. Checked before
@@ -239,8 +244,18 @@ impl PrivateTransfer {
     /// operation before it reaches here; this keeps that a second line of
     /// defence rather than the only one.
     pub fn public_inputs(&self, note_root: [u8; 32]) -> PrivateNotePublicInputs {
+        self.public_inputs_as(note_root, SpendKind::Transfer)
+    }
+
+    /// Same statement as [`Self::public_inputs`], with the spend kind the proof
+    /// was made under. Settlement and issue share this wire shape.
+    pub fn public_inputs_as(
+        &self,
+        note_root: [u8; 32],
+        kind: SpendKind,
+    ) -> PrivateNotePublicInputs {
         PrivateNotePublicInputs {
-            kind: SpendKind::Transfer,
+            kind,
             // The asset a transfer moves. It used to be HIDDEN, on the reading
             // that a transfer sharing one anonymity set across assets was worth
             // more than naming it — but `asset_id` is a plain field of this
@@ -382,6 +397,12 @@ pub enum PrivateNoteOp {
     Shield(Shield),
     Transfer(PrivateTransfer),
     Unshield(Unshield),
+    /// Pay an instrument note. Same body as a transfer; the proof's kind is
+    /// settlement and its circuit is PNS12.
+    Settlement(PrivateTransfer),
+    /// Create the first instrument note. Same body as a transfer; the proof's
+    /// kind is issue.
+    Issue(PrivateTransfer),
 }
 
 impl PrivateNoteOp {
@@ -400,6 +421,10 @@ impl PrivateNoteOp {
             PrivateNoteOp::Shield(_) => None,
             PrivateNoteOp::Transfer(op) => Some(op.public_inputs(note_root)),
             PrivateNoteOp::Unshield(op) => Some(op.public_inputs(note_root)),
+            PrivateNoteOp::Settlement(op) => {
+                Some(op.public_inputs_as(note_root, SpendKind::Settlement))
+            }
+            PrivateNoteOp::Issue(op) => Some(op.public_inputs_as(note_root, SpendKind::Issue)),
         }
     }
 
@@ -407,7 +432,9 @@ impl PrivateNoteOp {
     pub fn spend_inputs(&self) -> &[PrivateInput] {
         match self {
             PrivateNoteOp::Shield(_) => &[],
-            PrivateNoteOp::Transfer(op) => &op.inputs,
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => &op.inputs,
             PrivateNoteOp::Unshield(op) => &op.inputs,
         }
     }
@@ -416,7 +443,9 @@ impl PrivateNoteOp {
     pub fn spend_outputs(&self) -> &[PrivateOutput] {
         match self {
             PrivateNoteOp::Shield(op) => std::slice::from_ref(&op.output),
-            PrivateNoteOp::Transfer(op) => &op.outputs,
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => &op.outputs,
             PrivateNoteOp::Unshield(op) => &op.outputs,
         }
     }
@@ -431,7 +460,9 @@ impl PrivateNoteOp {
     pub fn in_band_fee(&self) -> Option<u64> {
         match self {
             PrivateNoteOp::Shield(_) => None,
-            PrivateNoteOp::Transfer(op) => Some(op.fee),
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => Some(op.fee),
             PrivateNoteOp::Unshield(op) => Some(op.fee),
         }
     }
@@ -439,7 +470,9 @@ impl PrivateNoteOp {
     pub fn proof_byte_len(&self) -> usize {
         match self {
             PrivateNoteOp::Shield(_) => 0,
-            PrivateNoteOp::Transfer(op) => op.proof.proof.len(),
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => op.proof.proof.len(),
             PrivateNoteOp::Unshield(op) => op.proof.proof.len(),
         }
     }
@@ -448,7 +481,9 @@ impl PrivateNoteOp {
     pub fn spend_asset_id(&self) -> Option<PrivateAssetId> {
         match self {
             PrivateNoteOp::Shield(_) => None,
-            PrivateNoteOp::Transfer(op) => Some(op.asset_id),
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => Some(op.asset_id),
             PrivateNoteOp::Unshield(op) => Some(op.asset_id),
         }
     }
@@ -492,6 +527,28 @@ impl PrivateNoteOp {
                 &op.proof,
                 "private transfer",
             ),
+            PrivateNoteOp::Settlement(op) => {
+                require_instrument_circuit(&op.proof)?;
+                validate_spend(
+                    op.asset_id,
+                    &op.inputs,
+                    &op.outputs,
+                    op.fee,
+                    &op.proof,
+                    "instrument settlement",
+                )
+            }
+            PrivateNoteOp::Issue(op) => {
+                require_instrument_circuit(&op.proof)?;
+                validate_spend(
+                    op.asset_id,
+                    &op.inputs,
+                    &op.outputs,
+                    op.fee,
+                    &op.proof,
+                    "instrument issue",
+                )
+            }
             PrivateNoteOp::Unshield(op) => {
                 // Unshield may return real change or a dummy in the second
                 // slot; the circuit is fixed at two outputs either way. Value
@@ -525,6 +582,14 @@ impl PrivateNoteOp {
 /// Unused slots are filled with indistinguishable dummy notes that still carry
 /// real nullifiers and commitments — zero padding is refused here and again by
 /// the STARK verifier, so a one-note spend must pad at proving time.
+fn require_instrument_circuit(proof: &PrivateNoteProof) -> Result<(), String> {
+    if ace_private_note::circuit_settles_instrument(&proof.circuit_id) {
+        Ok(())
+    } else {
+        Err("instrument spend requires the settlement circuit".into())
+    }
+}
+
 fn validate_spend(
     asset_id: PrivateAssetId,
     inputs: &[PrivateInput],

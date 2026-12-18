@@ -34,7 +34,8 @@ use ace_runtime::types::private_note::{
     PrivateAssetId, PrivateNoteOp, PrivateNoteProof, PrivateNoteProofSystem,
     PrivateNotePublicInputs, PrivateTransfer, Shield, SpendKind, Unshield,
     PRIVATE_NOTE_MAX_PROOF_BYTES, PRIVATE_NOTE_ZKACE_STARK_CIRCUIT_ID, PRIVATE_NOTE_V9_CIRCUIT_ID,
-    PRIVATE_NOTE_V10_CIRCUIT_ID, PRIVATE_NOTE_V11_CIRCUIT_ID, supported_private_note_circuit,
+    PRIVATE_NOTE_V10_CIRCUIT_ID, PRIVATE_NOTE_V11_CIRCUIT_ID, PRIVATE_NOTE_V12_CIRCUIT_ID,
+    supported_private_note_circuit,
 };
 use serde::{Deserialize, Serialize};
 
@@ -238,7 +239,9 @@ pub fn check_private_note_circuit(
             }
             return Ok(());
         }
-        PrivateNoteOp::Transfer(op) => &op.proof,
+        PrivateNoteOp::Transfer(op)
+        | PrivateNoteOp::Settlement(op)
+        | PrivateNoteOp::Issue(op) => &op.proof,
         PrivateNoteOp::Unshield(op) => &op.proof,
     };
     if proof.circuit_id != private_note_circuit_at(state, slot) {
@@ -261,7 +264,11 @@ pub struct PendingVkRotation {
 
 /// Circuits a rotation can switch to, in the only order they may follow one
 /// another. A new circuit is appended at the end.
-const ROTATION_SEQUENCE: [[u8; 32]; 2] = [PRIVATE_NOTE_V10_CIRCUIT_ID, PRIVATE_NOTE_V11_CIRCUIT_ID];
+const ROTATION_SEQUENCE: [[u8; 32]; 3] = [
+    PRIVATE_NOTE_V10_CIRCUIT_ID,
+    PRIVATE_NOTE_V11_CIRCUIT_ID,
+    PRIVATE_NOTE_V12_CIRCUIT_ID,
+];
 
 fn rotation_rank(circuit_id: &[u8; 32]) -> Option<usize> {
     ROTATION_SEQUENCE.iter().position(|c| c == circuit_id)
@@ -843,7 +850,9 @@ pub fn check_private_note_enabled(
     }
     let paused = match op {
         PrivateNoteOp::Shield(_) => controls.shield_paused,
-        PrivateNoteOp::Transfer(_) => controls.transfer_paused,
+        PrivateNoteOp::Transfer(_) | PrivateNoteOp::Settlement(_) | PrivateNoteOp::Issue(_) => {
+            controls.transfer_paused
+        }
         PrivateNoteOp::Unshield(_) => controls.unshield_paused,
     };
     if paused {
@@ -853,7 +862,9 @@ pub fn check_private_note_enabled(
     }
     let asset = match op {
         PrivateNoteOp::Shield(op) => op.asset_id,
-        PrivateNoteOp::Transfer(op) => op.asset_id,
+        PrivateNoteOp::Transfer(op)
+        | PrivateNoteOp::Settlement(op)
+        | PrivateNoteOp::Issue(op) => op.asset_id,
         PrivateNoteOp::Unshield(op) => op.asset_id,
     };
     if !is_private_asset_admitted(state, asset) {
@@ -962,7 +973,7 @@ pub fn validate_public_role_binding(public: &PrivateNotePublicInputs) -> Result<
         return Err("private-note spend must name the asset it moves".into());
     }
     match public.kind {
-        SpendKind::Transfer => {
+        SpendKind::Transfer | SpendKind::Settlement | SpendKind::Issue => {
             if outputs == 0 {
                 return Err("private-note transfer requires at least one output".into());
             }
@@ -1168,6 +1179,7 @@ fn protocol_pi_to_circuit(
         output_delivery: public.output_delivery,
         canonical_amounts: ace_private_note::circuit_has_canonical_amounts(circuit_id),
         two_bit_outflow_carry: ace_private_note::circuit_has_two_bit_outflow_carry(circuit_id),
+        instrument_settlement: ace_private_note::circuit_settles_instrument(circuit_id),
         kind: M31(public.kind as u8 as u32),
         boundary_asset: bytes_to_elements(&public.boundary_asset),
         note_root: bytes_to_elements(&public.note_root),
@@ -1204,7 +1216,13 @@ pub fn execute_private_note_op(
         match op {
             PrivateNoteOp::Shield(op) => execute_shield(state, sender, op),
             PrivateNoteOp::Transfer(op) => {
-                execute_private_transfer(state, tx_hash, op, verifier, at_slot)
+                execute_pool_spend(state, tx_hash, op, SpendKind::Transfer, verifier, at_slot)
+            }
+            PrivateNoteOp::Settlement(op) => {
+                execute_pool_spend(state, tx_hash, op, SpendKind::Settlement, verifier, at_slot)
+            }
+            PrivateNoteOp::Issue(op) => {
+                execute_pool_spend(state, tx_hash, op, SpendKind::Issue, verifier, at_slot)
             }
             PrivateNoteOp::Unshield(op) => execute_unshield(state, tx_hash, op, verifier, at_slot),
         }
@@ -1237,7 +1255,13 @@ pub fn execute_private_note_op_preverified(
         match op {
             PrivateNoteOp::Shield(op) => execute_shield(state, sender, op),
             PrivateNoteOp::Transfer(op) => {
-                execute_private_transfer_preverified(state, tx_hash, op, note_root, at_slot)
+                execute_pool_spend_preverified(state, tx_hash, op, SpendKind::Transfer, note_root, at_slot)
+            }
+            PrivateNoteOp::Settlement(op) => execute_pool_spend_preverified(
+                state, tx_hash, op, SpendKind::Settlement, note_root, at_slot,
+            ),
+            PrivateNoteOp::Issue(op) => {
+                execute_pool_spend_preverified(state, tx_hash, op, SpendKind::Issue, note_root, at_slot)
             }
             PrivateNoteOp::Unshield(op) => {
                 execute_unshield_preverified(state, tx_hash, op, note_root, at_slot)
@@ -1354,10 +1378,11 @@ fn execute_shield(
     Ok(changes)
 }
 
-fn execute_private_transfer(
+fn execute_pool_spend(
     state: &mut StateTree,
     tx_hash: [u8; 32],
     op: PrivateTransfer,
+    kind: SpendKind,
     verifier: &dyn PrivateNoteProofVerifier,
     at_slot: u64,
 ) -> Result<Vec<StateChange>, EngineError> {
@@ -1366,12 +1391,13 @@ fn execute_private_transfer(
     // reading the tip and the transaction being executed.
     let anchor = checked_spend_anchor(state, &op.inputs)?;
     verifier
-        .verify_private_note(&op.public_inputs(anchor), &op.proof)
+        .verify_private_note(&op.public_inputs_as(anchor, kind), &op.proof)
         .map_err(|e| EngineError::InvalidPayload(format!("PrivateNote proof: {e}")))?;
 
-    execute_private_transfer_preverified(state, tx_hash, op, anchor, at_slot)
+    execute_pool_spend_preverified(state, tx_hash, op, kind, anchor, at_slot)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn execute_private_transfer_preverified(
     state: &mut StateTree,
     tx_hash: [u8; 32],
@@ -1379,7 +1405,18 @@ fn execute_private_transfer_preverified(
     note_root: [u8; 32],
     at_slot: u64,
 ) -> Result<Vec<StateChange>, EngineError> {
-    enforce_vc_attribute_gate(state, op.asset_id, &op.public_inputs(note_root), at_slot)?;
+    execute_pool_spend_preverified(state, tx_hash, op, SpendKind::Transfer, note_root, at_slot)
+}
+
+fn execute_pool_spend_preverified(
+    state: &mut StateTree,
+    tx_hash: [u8; 32],
+    op: PrivateTransfer,
+    kind: SpendKind,
+    note_root: [u8; 32],
+    at_slot: u64,
+) -> Result<Vec<StateChange>, EngineError> {
+    enforce_vc_attribute_gate(state, op.asset_id, &op.public_inputs_as(note_root, kind), at_slot)?;
     // Same precondition set as Unshield: re-check the recognized-anchor window
     // here so a preverified caller cannot apply a spend against an evicted root.
     check_spend_preconditions(state, &op.inputs, &op.outputs, note_root)?;
@@ -2582,6 +2619,18 @@ mod control_tests {
         let (mut fresh, _, _, _) = funded_transfer(&[[1; 32], [2; 32]], &[3, 4]);
         schedule_vk_rotation(&mut fresh, PRIVATE_NOTE_V10_CIRCUIT_ID, 0).unwrap();
         assert_eq!(private_note_circuit_at(&fresh, 0), PRIVATE_NOTE_V10_CIRCUIT_ID);
+    }
+
+    #[test]
+    fn private_note_v12_follows_v11_and_stays_there() {
+        let mut state = StateTree::new();
+        set_v9_activation_slot(&mut state, 0).unwrap();
+        schedule_vk_rotation(&mut state, PRIVATE_NOTE_V11_CIRCUIT_ID, 10).unwrap();
+        assert!(schedule_vk_rotation(&mut state, PRIVATE_NOTE_V12_CIRCUIT_ID, 9).is_err());
+        schedule_vk_rotation(&mut state, PRIVATE_NOTE_V12_CIRCUIT_ID, 10).unwrap();
+        assert_eq!(private_note_circuit_at(&state, 9), PRIVATE_NOTE_V9_CIRCUIT_ID);
+        assert_eq!(private_note_circuit_at(&state, 10), PRIVATE_NOTE_V12_CIRCUIT_ID);
+        assert!(schedule_vk_rotation(&mut state, PRIVATE_NOTE_V11_CIRCUIT_ID, 11).is_err());
     }
 
     /// Rotations are append-only along the circuit sequence, and

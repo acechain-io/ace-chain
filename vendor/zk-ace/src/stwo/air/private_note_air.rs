@@ -28,7 +28,7 @@ use super::private_note_schedule::{
     AMOUNT_BITS, AMOUNT_LIMBS, AMOUNT_LIMB_BITS, LOG_TRACE_SIZE, NUM_CANONICAL_AMOUNT_COLUMNS,
     ROWS_PER_PERM, STATE_WIDTH,
 };
-use crate::stwo::private_note::{PRIVATE_NOTE_INPUTS, PRIVATE_NOTE_OUTPUTS};
+use crate::stwo::private_note::{SpendKind, PRIVATE_NOTE_INPUTS, PRIVATE_NOTE_OUTPUTS};
 use crate::stwo::types::{ELEMENTS_PER_BYTES32, ELEMENTS_PER_DOMAIN, ELEMENTS_PER_HASH};
 
 /// Domain tags, mirroring `ace_private_note::poseidon::Domain`.
@@ -48,6 +48,8 @@ impl Domain {
     pub const NULLIFIER_KEY: u32 = 13;
     pub const NULLIFIER_KEY_COMMITMENT: u32 = 14;
     pub const DUMMY_SLOT: u32 = 15;
+    /// Instrument note. Same absorbed layout as a money note; the tag differs.
+    pub const INSTRUMENT_NOTE: u32 = 17;
 }
 
 /// Blowup steps the highest-degree constraint needs beyond the trace.
@@ -187,6 +189,28 @@ impl PrivateNoteEval {
 
     fn policy_bound(&self) -> bool {
         self.public_inputs.policy_bound()
+    }
+
+    fn kind_is(&self, kind: SpendKind) -> bool {
+        self.public_inputs.kind.0 == kind as u32
+    }
+
+    /// Settlement and issue move money in slot 1 only. Slot 0 is the instrument.
+    fn money_is_slot_one(&self) -> bool {
+        self.public_inputs.instrument_settlement
+            && (self.kind_is(SpendKind::Settlement) || self.kind_is(SpendKind::Issue))
+    }
+
+    fn instrument_input(&self, slot: usize) -> bool {
+        self.public_inputs.instrument_settlement
+            && self.kind_is(SpendKind::Settlement)
+            && slot == 0
+    }
+
+    fn instrument_output(&self, slot: usize) -> bool {
+        self.public_inputs.instrument_settlement
+            && slot == 0
+            && (self.kind_is(SpendKind::Settlement) || self.kind_is(SpendKind::Issue))
     }
 }
 
@@ -482,6 +506,34 @@ impl FrameworkEval for PrivateNoteEval {
         } else {
             Vec::new()
         };
+        // PNS12 only, after the PNS11 columns. Carry chains, then the inverse
+        // of the document commitment's first limb, the payee bit-sum and the
+        // issued-face bit-sum.
+        let w_inst_in_carry: Vec<E::F> = if self.public_inputs.instrument_settlement {
+            (0..AMOUNT_LIMBS).map(|_| eval.next_trace_mask()).collect()
+        } else {
+            Vec::new()
+        };
+        let w_inst_out_carry: Vec<E::F> = if self.public_inputs.instrument_settlement {
+            (0..AMOUNT_LIMBS).map(|_| eval.next_trace_mask()).collect()
+        } else {
+            Vec::new()
+        };
+        let w_rho_inv = if self.public_inputs.instrument_settlement {
+            eval.next_trace_mask()
+        } else {
+            E::F::from(M31(0))
+        };
+        let w_payee_inv = if self.public_inputs.instrument_settlement {
+            eval.next_trace_mask()
+        } else {
+            E::F::from(M31(0))
+        };
+        let w_face_inv = if self.public_inputs.instrument_settlement {
+            eval.next_trace_mask()
+        } else {
+            E::F::from(M31(0))
+        };
 
         // ── block 1: the permutation ────────────────────────────────────
         if self.on(blocks::PERMUTATION) {
@@ -596,6 +648,11 @@ impl FrameworkEval for PrivateNoteEval {
             let mut any_sponge_start = E::F::from(M31(0));
             for slot in 0..PRIVATE_NOTE_INPUTS {
                 for (role, len, domain) in sponge_starts {
+                    let domain = if role == 6 && self.instrument_input(slot) {
+                        Domain::INSTRUMENT_NOTE
+                    } else {
+                        domain
+                    };
                     let sel = in_start[slot][role].clone();
                     // The length lives in the first capacity element, so a prover
                     // cannot claim a different absorption shape than it performed.
@@ -611,11 +668,15 @@ impl FrameworkEval for PrivateNoteEval {
             for slot in 0..PRIVATE_NOTE_OUTPUTS {
                 let sel = out_start[slot].clone();
                 let len = 4 * ELEMENTS_PER_BYTES32 as u32 + ELEMENTS_PER_DOMAIN as u32;
+                let domain = if self.instrument_output(slot) {
+                    Domain::INSTRUMENT_NOTE
+                } else {
+                    Domain::NOTE_COMMITMENT
+                };
                 eval.add_constraint(sel.clone() * (state_curr[0].clone() - E::F::from(M31(len))));
                 eval.add_constraint(
                     sel.clone()
-                        * (state_curr[1].clone()
-                            - E::F::from(private_note_tag(Domain::NOTE_COMMITMENT))),
+                        * (state_curr[1].clone() - E::F::from(private_note_tag(domain))),
                 );
                 any_sponge_start += sel;
             }
@@ -896,16 +957,17 @@ impl FrameworkEval for PrivateNoteEval {
                 );
             }
 
+            let money_slots: &[usize] = if self.money_is_slot_one() { &[1] } else { &[0, 1] };
             let mut in_carry = E::F::from(M31(0));
             let mut out_carry = E::F::from(M31(0));
             for k in 0..AMOUNT_LIMBS {
                 let mut into = in_carry.clone();
-                for slot in 0..PRIVATE_NOTE_INPUTS {
-                    into += w_in_limb[slot][k].clone();
+                for slot in money_slots {
+                    into += w_in_limb[*slot][k].clone();
                 }
                 let mut out = out_carry.clone() + w_fee_limb[k].clone() + w_public_limb[k].clone();
-                for slot in 0..PRIVATE_NOTE_OUTPUTS {
-                    out += w_out_limb[slot][k].clone();
+                for slot in money_slots {
+                    out += w_out_limb[*slot][k].clone();
                 }
                 // Each side's limb is its total less what it carries upward, and
                 // the two must land on the same value.
@@ -919,6 +981,122 @@ impl FrameworkEval for PrivateNoteEval {
             // argument exists to prevent.
             eval.add_constraint(is_active.clone() * w_in_carry[AMOUNT_LIMBS - 1].clone());
             eval.add_constraint(is_active.clone() * out_carry_value[AMOUNT_LIMBS - 1].clone());
+
+            if self.public_inputs.instrument_settlement {
+                let settling = self.kind_is(SpendKind::Settlement);
+                let issuing = self.kind_is(SpendKind::Issue);
+                let one = E::F::from(M31(1));
+                let zero = E::F::from(M31(0));
+                if settling {
+                    // Open claim in, same document and holder out. The payee is
+                    // money. R + F*N = P + (1-F)*N, with F the output's high bit
+                    // and N its low 63 bits.
+                    eval.add_constraint(is_active.clone() * (w_amt_nonzero[0].clone() - one.clone()));
+                    eval.add_constraint(is_active.clone() * (w_amt_nonzero[1].clone() - one.clone()));
+                    eval.add_constraint(is_active.clone() * w_bits[0][63].clone());
+                    eval.add_constraint(
+                        is_active.clone() * w_bits[PRIVATE_NOTE_INPUTS + 1][63].clone(),
+                    );
+                    for k in 0..ELEMENTS_PER_BYTES32 {
+                        eval.add_constraint(
+                            is_active.clone()
+                                * (w_rho[0][k].clone() - w_out_rho[0][k].clone()),
+                        );
+                        eval.add_constraint(
+                            is_active.clone()
+                                * (w_owner[0][k].clone() - w_out_owner[0][k].clone()),
+                        );
+                    }
+                    let flag = w_bits[PRIVATE_NOTE_INPUTS][63].clone();
+                    // Carry columns are bits, for the reason the ordinary
+                    // conservation carries are: each side below sums two limbs
+                    // and one carry, so it cannot carry more than one. Left
+                    // free in the field, only the difference of the two carry
+                    // chains is pinned, the chain collapses to the single
+                    // equation `sum(D_k * base^k) == 0` over M31, and the
+                    // instrument identity would hold modulo 2^31 - 1 instead of
+                    // over 64-bit integers — a settlement could then balance on
+                    // values nobody meant, or mint a successor claim near 2^63
+                    // from a trivial face amount.
+                    for c in w_inst_in_carry.iter().chain(w_inst_out_carry.iter()) {
+                        eval.add_constraint(
+                            is_active.clone() * c.clone() * (c.clone() - one.clone()),
+                        );
+                    }
+                    let mut in_carry = zero.clone();
+                    let mut out_carry = zero.clone();
+                    for k in 0..AMOUNT_LIMBS {
+                        let n_low = if k == AMOUNT_LIMBS - 1 {
+                            w_out_limb[0][k].clone() - flag.clone() * E::F::from(M31(128))
+                        } else {
+                            w_out_limb[0][k].clone()
+                        };
+                        let left = w_in_limb[0][k].clone()
+                            + flag.clone() * n_low.clone()
+                            + in_carry.clone();
+                        let right = w_out_limb[1][k].clone()
+                            + (one.clone() - flag.clone()) * n_low
+                            + out_carry.clone();
+                        let left_limb =
+                            left - w_inst_in_carry[k].clone() * base.clone();
+                        let right_limb =
+                            right - w_inst_out_carry[k].clone() * base.clone();
+                        eval.add_constraint(is_active.clone() * (left_limb - right_limb));
+                        in_carry = w_inst_in_carry[k].clone();
+                        out_carry = w_inst_out_carry[k].clone();
+                    }
+                    eval.add_constraint(
+                        is_active.clone() * w_inst_in_carry[AMOUNT_LIMBS - 1].clone(),
+                    );
+                    eval.add_constraint(
+                        is_active.clone() * w_inst_out_carry[AMOUNT_LIMBS - 1].clone(),
+                    );
+                    let mut payee_bits = zero.clone();
+                    for b in &w_bits[PRIVATE_NOTE_INPUTS + 1] {
+                        payee_bits = payee_bits + b.clone();
+                    }
+                    eval.add_constraint(
+                        is_active.clone() * (payee_bits * w_payee_inv.clone() - one.clone()),
+                    );
+                    eval.add_constraint(is_active.clone() * w_face_inv.clone());
+                    eval.add_constraint(
+                        is_active.clone() * (w_rho[0][0].clone() * w_rho_inv.clone() - one.clone()),
+                    );
+                } else if issuing {
+                    for b in &w_bits[0] {
+                        eval.add_constraint(is_active.clone() * b.clone());
+                    }
+                    for b in &w_bits[PRIVATE_NOTE_INPUTS + 1] {
+                        eval.add_constraint(is_active.clone() * b.clone());
+                    }
+                    eval.add_constraint(is_active.clone() * (w_amt_nonzero[1].clone() - one.clone()));
+                    eval.add_constraint(
+                        is_active.clone() * w_bits[PRIVATE_NOTE_INPUTS][63].clone(),
+                    );
+                    for c in w_inst_in_carry.iter().chain(w_inst_out_carry.iter()) {
+                        eval.add_constraint(is_active.clone() * c.clone());
+                    }
+                    let mut face_bits = zero.clone();
+                    for b in &w_bits[PRIVATE_NOTE_INPUTS] {
+                        face_bits = face_bits + b.clone();
+                    }
+                    eval.add_constraint(
+                        is_active.clone() * (face_bits * w_face_inv.clone() - one.clone()),
+                    );
+                    eval.add_constraint(is_active.clone() * w_payee_inv.clone());
+                    eval.add_constraint(
+                        is_active.clone()
+                            * (w_out_rho[0][0].clone() * w_rho_inv.clone() - one.clone()),
+                    );
+                } else {
+                    for c in w_inst_in_carry.iter().chain(w_inst_out_carry.iter()) {
+                        eval.add_constraint(is_active.clone() * c.clone());
+                    }
+                    eval.add_constraint(is_active.clone() * w_rho_inv.clone());
+                    eval.add_constraint(is_active.clone() * w_payee_inv.clone());
+                    eval.add_constraint(is_active.clone() * w_face_inv.clone());
+                }
+            }
 
             // Limbs must recompose to the amount they claim to decompose, or the
             // conservation above would be about numbers unrelated to the notes.

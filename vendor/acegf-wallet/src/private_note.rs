@@ -801,6 +801,7 @@ pub(crate) fn prove_enterprise_private_note(
         outputs: created,
         fee: job.fee,
         public_amount: job.public_amount,
+        kind: 1,
         note_root: bytes_to_elements(&job.note_root),
         policy_pseudonym: bytes_to_elements(&job.policy_pseudonym),
         attribute_gate: bytes_to_elements(&job.attribute_gate),
@@ -818,7 +819,11 @@ pub(crate) fn prove_enterprise_private_note(
             if note.amount.iter().all(|e| e.0 == 0) {
                 continue;
             }
-            if as_bytes32(&merkle_root_digest(note)) != expected {
+            if as_bytes32(&merkle_root_digest(
+                note,
+                crate::zk_prover::private_note_trace::instrument_slot(witness.kind, true, slot),
+            )) != expected
+            {
                 return Err(format!(
                     "real input {slot} Merkle path does not climb to job.note_root"
                 )
@@ -829,7 +834,12 @@ pub(crate) fn prove_enterprise_private_note(
 
     let bound = witness.policy_bound();
     let nullifiers = std::array::from_fn(|slot| {
-        let seq = input_sequence(&witness.inputs[slot], bound, &witness.policy_epoch);
+        let seq = input_sequence(
+            &witness.inputs[slot],
+            bound,
+            &witness.policy_epoch,
+            crate::zk_prover::private_note_trace::instrument_slot(witness.kind, true, slot),
+        );
         let null_perms: Vec<_> = seq
             .iter()
             .filter(|p| matches!(p.role, PermRole::Nullifier))
@@ -838,7 +848,10 @@ pub(crate) fn prove_enterprise_private_note(
         as_bytes32(&digest_of(&null_perms))
     });
     let output_commitments = std::array::from_fn(|slot| {
-        as_bytes32(&digest_of(&output_sequence(&witness.outputs[slot])))
+        as_bytes32(&digest_of(&output_sequence(
+            &witness.outputs[slot],
+            crate::zk_prover::private_note_trace::instrument_slot(witness.kind, false, slot),
+        )))
     });
 
     for (i, nf) in job.input_nullifiers.iter().enumerate() {
@@ -863,6 +876,7 @@ pub(crate) fn prove_enterprise_private_note(
         output_delivery: job.output_delivery,
         canonical_amounts: ace_private_note::circuit_has_canonical_amounts(&job.circuit_id),
         two_bit_outflow_carry: ace_private_note::circuit_has_two_bit_outflow_carry(&job.circuit_id),
+        instrument_settlement: ace_private_note::circuit_settles_instrument(&job.circuit_id),
         kind: M31(job.kind as u8 as u32),
         boundary_asset: bytes_to_elements(&job.asset_id),
         note_root: bytes_to_elements(&job.note_root),

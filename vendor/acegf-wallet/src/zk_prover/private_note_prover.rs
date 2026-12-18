@@ -26,7 +26,8 @@ use zk_ace::stwo::prover::default_pcs_config;
 use zk_ace::ZkAceError;
 
 use crate::zk_prover::private_note_trace::{
-    canonical_amount_columns, main_trace, outflow_carry_high_columns, SpendWitness,
+    canonical_amount_columns, instrument_carry_columns, main_trace, outflow_carry_high_columns,
+    SpendWitness,
 };
 
 /// The owner, `rho` and `rseed` limbs of every output, for [`check_canonical_limbs`].
@@ -76,6 +77,9 @@ pub(crate) fn prove_with_blocks(
     }
     if public_inputs.two_bit_outflow_carry {
         columns.extend(outflow_carry_high_columns(&witness).map_err(ZkAceError::ProvingFailed)?);
+    }
+    if public_inputs.instrument_settlement {
+        columns.extend(instrument_carry_columns(&witness).map_err(ZkAceError::ProvingFailed)?);
     }
     prove_columns(columns, public_inputs, enabled)
 }
@@ -175,7 +179,7 @@ pub(crate) fn public_inputs_from_witness(witness: &SpendWitness) -> PrivateNoteP
 
     let bound = witness.policy_bound();
     for (slot, note) in witness.inputs.iter().enumerate() {
-        let seq = input_sequence(note, bound, &witness.policy_epoch);
+        let seq = input_sequence(note, bound, &witness.policy_epoch, crate::zk_prover::private_note_trace::instrument_slot(witness.kind, true, slot));
         let null_perms: Vec<_> = seq
             .iter()
             .filter(|p| matches!(p.role, PermRole::Nullifier))
@@ -184,7 +188,7 @@ pub(crate) fn public_inputs_from_witness(witness: &SpendWitness) -> PrivateNoteP
         pi.nullifiers[slot] = as_bytes32(&digest_of(&null_perms));
     }
     for (slot, note) in witness.outputs.iter().enumerate() {
-        let seq = output_sequence(note);
+        let seq = output_sequence(note, crate::zk_prover::private_note_trace::instrument_slot(witness.kind, false, slot));
         pi.output_commitments[slot] = as_bytes32(&digest_of(&seq));
     }
     pi
@@ -264,6 +268,7 @@ mod tests {
                 .collect(),
             fee: 100,
             public_amount: 0,
+            kind: 1,
             note_root: [M31(0); ELEMENTS_PER_BYTES32],
             policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
             attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],
@@ -288,7 +293,7 @@ mod tests {
 
         let bound = witness.policy_bound();
         for (slot, note) in witness.inputs.iter().enumerate() {
-            let seq = input_sequence(note, bound, &witness.policy_epoch);
+            let seq = input_sequence(note, bound, &witness.policy_epoch, crate::zk_prover::private_note_trace::instrument_slot(witness.kind, true, slot));
             let null_perms: Vec<_> = seq
                 .iter()
                 .filter(|p| matches!(p.role, PermRole::Nullifier))
@@ -297,7 +302,7 @@ mod tests {
             pi.nullifiers[slot] = as_bytes32(&digest_of(&null_perms));
         }
         for (slot, note) in witness.outputs.iter().enumerate() {
-            let seq = output_sequence(note);
+            let seq = output_sequence(note, crate::zk_prover::private_note_trace::instrument_slot(witness.kind, false, slot));
             pi.output_commitments[slot] = as_bytes32(&digest_of(&seq));
         }
         pi
@@ -324,6 +329,118 @@ mod tests {
         assert!(
             format!("{err:?}").contains("balance"),
             "unexpected refusal: {err:?}"
+        );
+    }
+
+    /// A settlement whose instrument identity balances: the claim of 1000 is
+    /// settled by paying 400, leaving a successor claim of 600.
+    fn settlement() -> SpendWitness {
+        use zk_ace::stwo::private_note::SpendKind;
+        use zk_ace::stwo::air::private_note_schedule::PermRole;
+        use zk_ace::stwo::air::private_note_trace::{as_bytes32, digest_of, sponge_inputs};
+        use zk_ace::stwo::native::hash::private_note_tag;
+        use crate::zk_prover::private_note_trace::{seq, tag};
+
+        let mut w = spend();
+        w.kind = SpendKind::Settlement as u32;
+        w.inputs[0].amount = u64_to_domain_elements(1_000);
+        w.outputs[0].amount = u64_to_domain_elements(600);
+        w.outputs[1].amount = u64_to_domain_elements(400);
+        // The successor claim keeps the holder and the document of the claim it
+        // replaces, which the settlement branch constrains.
+        let view_key = as_bytes32(&digest_of(&sponge_inputs(
+            private_note_tag(tag::VIEWING),
+            &seq(&[&w.inputs[0].rev, &w.inputs[0].period]),
+            PermRole::ViewingKey,
+        )));
+        let view_com = as_bytes32(&digest_of(&sponge_inputs(
+            private_note_tag(tag::VIEWING_COMMITMENT),
+            &seq(&[&view_key]),
+            PermRole::ViewingCommitment,
+        )));
+        w.outputs[0].owner_commitment = digest_of(&sponge_inputs(
+            private_note_tag(tag::OWNER),
+            &seq(&[&view_com, &w.inputs[0].diversifier]),
+            PermRole::OwnerCommitment,
+        ));
+        w.outputs[0].rho = w.inputs[0].rho;
+        w.reanchor_inputs();
+        w
+    }
+
+    fn settlement_pi(witness: &SpendWitness) -> PrivateNotePublicInputs {
+        let mut pi = unbound_pi(witness);
+        pi.kind = M31(witness.kind);
+        // The flags the v12 circuit sets. The amount block reads column counts
+        // from them, so a settlement has to carry all three.
+        pi.canonical_amounts = true;
+        pi.two_bit_outflow_carry = true;
+        pi.instrument_settlement = true;
+        pi
+    }
+
+    /// Malicious prover. The honest trace builder derives the instrument
+    /// carries from 64-bit arithmetic and refuses a witness that does not
+    /// balance, so a soundness bug in the AIR can only be reached by a prover
+    /// that writes the carry columns itself. This is that prover.
+    ///
+    /// `delta` is added to the first column of *both* carry chains. Every limb
+    /// constraint is a difference of the two chains, so shifting both leaves
+    /// all of them satisfied, and the final columns are untouched, so the
+    /// constraints pinning them to zero still hold. A trace forged this way
+    /// therefore satisfied every settlement constraint before the carry
+    /// columns were constrained to bits — which is exactly the freedom that
+    /// let the instrument identity hold modulo the field prime rather than
+    /// over 64-bit integers.
+    fn prove_with_forged_instrument_carries(
+        witness: &SpendWitness,
+        public_inputs: &PrivateNotePublicInputs,
+        enabled: u32,
+        delta: u32,
+    ) -> Result<PrivateNoteProof, ZkAceError> {
+        use zk_ace::stwo::air::private_note_schedule::AMOUNT_LIMBS;
+        let witness = witness.clone().with_policy_from_public(public_inputs);
+        let mut columns = main_trace(&witness).map_err(ZkAceError::ProvingFailed)?;
+        if public_inputs.canonical_amounts {
+            columns.extend(canonical_amount_columns(&witness).map_err(ZkAceError::ProvingFailed)?);
+        }
+        if public_inputs.two_bit_outflow_carry {
+            columns.extend(outflow_carry_high_columns(&witness).map_err(ZkAceError::ProvingFailed)?);
+        }
+        let mut instrument =
+            instrument_carry_columns(&witness).map_err(ZkAceError::ProvingFailed)?;
+        // Column 0 is the first inflow carry; column AMOUNT_LIMBS the first
+        // outflow carry. Never the last of either chain.
+        for index in [0usize, AMOUNT_LIMBS] {
+            for cell in instrument[index].iter_mut() {
+                *cell = M31(cell.0 + delta);
+            }
+        }
+        columns.extend(instrument);
+        prove_columns(columns, public_inputs, enabled)
+    }
+
+    #[test]
+    fn a_settlement_cannot_forge_its_instrument_carries() {
+        use zk_ace::stwo::air::private_note_air::blocks;
+        let witness = settlement();
+        let pi = settlement_pi(&witness);
+
+        prove_with_blocks(&witness, &pi, blocks::AMOUNTS)
+            .expect("the honest settlement satisfies the amount block");
+
+        // A carry of 0 or 1 shifted by one may still be a bit, so shift by two.
+        let forged = std::panic::catch_unwind(|| {
+            prove_with_forged_instrument_carries(&witness, &pi, blocks::AMOUNTS, 2)
+        });
+        let rejected = match forged {
+            Err(_) => true,
+            Ok(result) => result.is_err(),
+        };
+        assert!(
+            rejected,
+            "a settlement carry outside {{0, 1}} must not prove: the instrument \
+             identity would hold only modulo the field prime"
         );
     }
 
@@ -481,11 +598,11 @@ mod tests {
         assert!(witness.inputs[1].amount.iter().all(|e| e.0 == 0));
         assert!(witness.outputs[1].amount.iter().all(|e| e.0 == 0));
         assert_eq!(
-            as_bytes32(&merkle_root_digest(&witness.inputs[0])),
+            as_bytes32(&merkle_root_digest(&witness.inputs[0], false)),
             live_root
         );
         assert_ne!(
-            as_bytes32(&merkle_root_digest(&witness.inputs[1])),
+            as_bytes32(&merkle_root_digest(&witness.inputs[1], false)),
             live_root,
             "dummy path must not be forced to the live note_root"
         );
@@ -510,7 +627,7 @@ mod tests {
         pad_spend_to_arity(&mut witness);
         witness.note_root = live_root;
         assert_ne!(
-            as_bytes32(&merkle_root_digest(&witness.inputs[1])),
+            as_bytes32(&merkle_root_digest(&witness.inputs[1], false)),
             live_root
         );
 
@@ -657,8 +774,8 @@ mod tests {
         let honest = spend();
         let forged = aliased_spend();
         assert_eq!(
-            spent_note_commitment_digest(&honest.inputs[1]),
-            spent_note_commitment_digest(&forged.inputs[1])
+            spent_note_commitment_digest(&honest.inputs[1], false),
+            spent_note_commitment_digest(&forged.inputs[1], false)
         );
         assert_eq!(honest.note_root, forged.note_root);
 

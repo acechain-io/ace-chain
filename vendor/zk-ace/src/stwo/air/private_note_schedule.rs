@@ -237,6 +237,16 @@ pub const NUM_CANONICAL_AMOUNT_COLUMNS: usize =
 /// the low bit.
 pub const NUM_OUTFLOW_CARRY_HIGH_COLUMNS: usize = AMOUNT_LIMBS; // 8
 
+/// PNS12 only, appended after the PNS11 columns. Two carry chains for the
+/// instrument identity, then three inverses: the document commitment's first
+/// limb, the payee bit-sum, and the issued-face bit-sum. The first limb has to
+/// be nonzero, which is how the document is shown to be present without a
+/// higher-degree selector.
+pub const NUM_INSTRUMENT_CARRY_COLUMNS: usize = 2 * AMOUNT_LIMBS; // 16
+pub const NUM_INSTRUMENT_INVERSES: usize = 3;
+pub const NUM_INSTRUMENT_COLUMNS: usize =
+    NUM_INSTRUMENT_CARRY_COLUMNS + NUM_INSTRUMENT_INVERSES; // 19
+
 // ── Preprocessed columns ────────────────────────────────────────────────
 
 // Selectors an input note's block needs: one marking where each role starts,

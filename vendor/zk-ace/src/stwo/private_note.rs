@@ -43,6 +43,9 @@ pub struct PrivateNotePublicInputs {
     /// limb can carry up to three; a one-bit carry leaves such spends
     /// unprovable.
     pub two_bit_outflow_carry: bool,
+    /// PNS12: slot 0 of a settlement (and of an issue's output) is an
+    /// instrument note. Money conservation then covers slot 1 only.
+    pub instrument_settlement: bool,
     pub kind: M31,
     /// Asset crossing the pool boundary, or all-zero when none is named.
     /// Transfers name nothing, so every asset's transfers share one anonymity
@@ -78,6 +81,7 @@ impl PrivateNotePublicInputs {
             output_delivery: None,
             canonical_amounts: false,
             two_bit_outflow_carry: false,
+            instrument_settlement: false,
             kind: M31(0),
             boundary_asset: [M31(0); ELEMENTS_PER_BYTES32],
             note_root: [M31(0); ELEMENTS_PER_BYTES32],
@@ -107,6 +111,10 @@ impl PrivateNotePublicInputs {
 pub enum SpendKind {
     Transfer = 1,
     Unshield = 2,
+    /// Instrument note in, updated instrument and payee note out.
+    Settlement = 3,
+    /// First instrument note. Input 0 is a zero dummy; input 1 pays the fee.
+    Issue = 4,
 }
 
 impl SpendKind {
@@ -114,6 +122,8 @@ impl SpendKind {
         match value {
             1 => Ok(Self::Transfer),
             2 => Ok(Self::Unshield),
+            3 => Ok(Self::Settlement),
+            4 => Ok(Self::Issue),
             other => Err(ZkAceError::InvalidInput(format!(
                 "private-note spend kind {other} is not a consensus kind"
             ))),
@@ -198,9 +208,16 @@ impl PrivateNoteStatement {
         }
         let _ = kind;
         match kind {
-            SpendKind::Transfer if *transparent_destination != [0u8; 32] => {
+            SpendKind::Transfer | SpendKind::Settlement | SpendKind::Issue
+                if *transparent_destination != [0u8; 32] =>
+            {
                 return Err(ZkAceError::InvalidInput(
                     "a private-note transfer must omit transparent_destination".into(),
+                ))
+            }
+            SpendKind::Settlement | SpendKind::Issue if public_amount != 0 => {
+                return Err(ZkAceError::InvalidInput(
+                    "an instrument spend must not release a public amount".into(),
                 ))
             }
             SpendKind::Unshield if *transparent_destination == [0u8; 32] => {
@@ -208,7 +225,8 @@ impl PrivateNoteStatement {
                     "a private-note unshield must name transparent_destination".into(),
                 ))
             }
-            _ => {}
+            SpendKind::Transfer | SpendKind::Unshield | SpendKind::Settlement | SpendKind::Issue => {
+            }
         }
         let digest =
             |label: &str, bytes: &[u8; 32]| -> Result<[M31; ELEMENTS_PER_BYTES32], ZkAceError> {

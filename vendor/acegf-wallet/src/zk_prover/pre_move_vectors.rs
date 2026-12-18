@@ -85,6 +85,7 @@ fn spend_witness() -> SpendWitness {
             .collect(),
         fee: 100,
         public_amount: 0,
+        kind: 1,
         note_root: el(90),
         policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
         attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],

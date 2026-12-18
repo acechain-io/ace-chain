@@ -42,7 +42,7 @@ fn fresh_trace_rng() -> Result<ChaCha20Rng, String> {
 // ── The spend sequence ──────────────────────────────────────────────────
 
 /// Domain tags, mirroring the protocol's `Domain` enum.
-mod tag {
+pub(crate) mod tag {
     pub(crate) const NOTE_COMMITMENT: u32 = 1;
     pub(crate) const NULLIFIER: u32 = 2;
     pub(crate) const LEAF: u32 = 3;
@@ -53,6 +53,25 @@ mod tag {
     pub(crate) const NULLIFIER_KEY: u32 = 13;
     pub(crate) const NULLIFIER_KEY_COMMITMENT: u32 = 14;
     pub(crate) const DUMMY_SLOT: u32 = 15;
+    pub(crate) const INSTRUMENT_NOTE: u32 = 17;
+}
+
+/// Settlement spends an instrument note in slot 0. Issue creates one in output 0.
+pub(crate) fn instrument_slot(kind: u32, is_input: bool, slot: usize) -> bool {
+    use zk_ace::stwo::private_note::SpendKind;
+    if is_input {
+        kind == SpendKind::Settlement as u32 && slot == 0
+    } else {
+        (kind == SpendKind::Settlement as u32 || kind == SpendKind::Issue as u32) && slot == 0
+    }
+}
+
+fn note_domain(instrument: bool) -> u32 {
+    if instrument {
+        tag::INSTRUMENT_NOTE
+    } else {
+        tag::NOTE_COMMITMENT
+    }
 }
 
 /// Deterministic dummy limb matching `ace_private_note::dummy` packing.
@@ -172,7 +191,10 @@ pub(crate) struct SpentNote {
 }
 
 /// Note commitment digest (8 limbs) for a spent note's opening.
-pub(crate) fn spent_note_commitment_digest(note: &SpentNote) -> [M31; ELEMENTS_PER_HASH] {
+pub(crate) fn spent_note_commitment_digest(
+    note: &SpentNote,
+    instrument: bool,
+) -> [M31; ELEMENTS_PER_HASH] {
     let view_key = as_bytes32(&digest_of(&sponge_inputs(
         private_note_tag(tag::VIEWING),
         &seq(&[&note.rev, &note.period]),
@@ -189,7 +211,7 @@ pub(crate) fn spent_note_commitment_digest(note: &SpentNote) -> [M31; ELEMENTS_P
         PermRole::OwnerCommitment,
     )));
     digest_of(&sponge_inputs(
-        private_note_tag(tag::NOTE_COMMITMENT),
+        private_note_tag(note_domain(instrument)),
         &seq(&[
                 &note.asset,
                 &owner_com,
@@ -203,8 +225,8 @@ pub(crate) fn spent_note_commitment_digest(note: &SpentNote) -> [M31; ELEMENTS_P
 }
 
 /// Climb `note`'s declared path and return the compression digest at the root.
-pub(crate) fn merkle_root_digest(note: &SpentNote) -> [M31; ELEMENTS_PER_HASH] {
-    let commitment = spent_note_commitment_digest(note);
+pub(crate) fn merkle_root_digest(note: &SpentNote, instrument: bool) -> [M31; ELEMENTS_PER_HASH] {
+    let commitment = spent_note_commitment_digest(note, instrument);
     let mut tagged = [M31(0); ELEMENTS_PER_HASH];
     tagged[0] = M31(tag::LEAF);
     tagged[1..1 + ELEMENTS_PER_DOMAIN].copy_from_slice(&note.position);
@@ -250,7 +272,10 @@ pub(crate) fn assign_shared_merkle_anchor(inputs: &mut [SpentNote]) -> [M31; ELE
     assert!(!inputs.is_empty());
     let empty = empty_subtree_digests();
     let commitments: Vec<[M31; ELEMENTS_PER_HASH]> =
-        inputs.iter().map(spent_note_commitment_digest).collect();
+        inputs
+            .iter()
+            .map(|note| spent_note_commitment_digest(note, false))
+            .collect();
 
     // Bottom level: occupied leaves at 0..n-1.
     let mut level: std::collections::BTreeMap<u64, [M31; ELEMENTS_PER_HASH]> =
@@ -334,7 +359,7 @@ pub(crate) struct CreatedNote {
 
 /// The absorbed values of a hash; its domain travels as the sponge's
 /// relation tag (`private_note_tag`), not as an absorbed element.
-fn seq(parts: &[&[M31]]) -> Vec<M31> {
+pub(crate) fn seq(parts: &[&[M31]]) -> Vec<M31> {
     let mut out = Vec::new();
     for part in parts {
         out.extend_from_slice(part);
@@ -347,6 +372,7 @@ pub(crate) fn input_sequence(
     note: &SpentNote,
     policy_bound: bool,
     policy_epoch: &[M31; ELEMENTS_PER_DOMAIN],
+    instrument: bool,
 ) -> Vec<PermInput> {
     let mut perms = Vec::with_capacity(PERMS_PER_INPUT);
 
@@ -409,7 +435,7 @@ pub(crate) fn input_sequence(
     ));
 
     let commit = sponge_inputs(
-        private_note_tag(tag::NOTE_COMMITMENT),
+        private_note_tag(note_domain(instrument)),
         &seq(&[
                 &note.asset,
                 &owner_com,
@@ -458,9 +484,9 @@ pub(crate) fn input_sequence(
 }
 
 /// Every permutation one created note performs.
-pub(crate) fn output_sequence(note: &CreatedNote) -> Vec<PermInput> {
+pub(crate) fn output_sequence(note: &CreatedNote, instrument: bool) -> Vec<PermInput> {
     sponge_inputs(
-        private_note_tag(tag::NOTE_COMMITMENT),
+        private_note_tag(note_domain(instrument)),
         &seq(&[
                 &note.asset,
                 &as_bytes32(&note.owner_commitment),
@@ -477,11 +503,19 @@ pub(crate) fn output_sequence(note: &CreatedNote) -> Vec<PermInput> {
 pub(crate) fn spend_sequence(witness: &SpendWitness) -> Vec<PermInput> {
     let bound = witness.policy_bound();
     let mut perms = Vec::with_capacity(NUM_PERMS);
-    for note in &witness.inputs {
-        perms.extend(input_sequence(note, bound, &witness.policy_epoch));
+    for (slot, note) in witness.inputs.iter().enumerate() {
+        perms.extend(input_sequence(
+            note,
+            bound,
+            &witness.policy_epoch,
+            instrument_slot(witness.kind, true, slot),
+        ));
     }
-    for note in &witness.outputs {
-        perms.extend(output_sequence(note));
+    for (slot, note) in witness.outputs.iter().enumerate() {
+        perms.extend(output_sequence(
+            note,
+            instrument_slot(witness.kind, false, slot),
+        ));
     }
     perms
 }
@@ -499,10 +533,10 @@ mod spend_tests {
         // wrong permutation.
         let witness = unbound_spend_fixture();
         assert_eq!(
-            input_sequence(&witness.inputs[0], false, &witness.policy_epoch).len(),
+            input_sequence(&witness.inputs[0], false, &witness.policy_epoch, false).len(),
             PERMS_PER_INPUT
         );
-        assert_eq!(output_sequence(&witness.outputs[0]).len(), PERMS_PER_OUTPUT);
+        assert_eq!(output_sequence(&witness.outputs[0], false).len(), PERMS_PER_OUTPUT);
         assert_eq!(spend_sequence(&witness).len(), NUM_PERMS);
     }
 
@@ -533,8 +567,8 @@ mod spend_tests {
         flipped.directions[0] = !flipped.directions[0];
         let epoch = [M31(0); ELEMENTS_PER_DOMAIN];
         assert_ne!(
-            input_sequence(&note, false, &epoch).last().unwrap().state,
-            input_sequence(&flipped, false, &epoch)
+            input_sequence(&note, false, &epoch, false).last().unwrap().state,
+            input_sequence(&flipped, false, &epoch, false)
                 .last()
                 .unwrap()
                 .state
@@ -550,6 +584,7 @@ mod spend_tests {
                 .collect(),
             fee: 0,
             public_amount: 0,
+            kind: 1,
             note_root: [M31(0); ELEMENTS_PER_BYTES32],
             policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
             attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],
@@ -729,6 +764,8 @@ pub(crate) struct SpendWitness {
     pub(crate) outputs: Vec<CreatedNote>,
     pub(crate) fee: u64,
     pub(crate) public_amount: u64,
+    /// [`zk_ace::stwo::private_note::SpendKind`] discriminant. Transfer when unset.
+    pub(crate) kind: u32,
     /// Anchored Merkle root the inputs prove membership against.
     pub(crate) note_root: [M31; ELEMENTS_PER_BYTES32],
     /// VC policy public fields (all-zero when unbound).
@@ -753,6 +790,7 @@ impl SpendWitness {
         mut self,
         public: &zk_ace::stwo::private_note::PrivateNotePublicInputs,
     ) -> Self {
+        self.kind = public.kind.0;
         self.note_root = public.note_root;
         self.policy_pseudonym = public.policy_pseudonym;
         self.attribute_gate = public.attribute_gate;
@@ -792,13 +830,14 @@ pub(crate) fn amount_nonzero_witness(bits: &[M31; AMOUNT_BITS]) -> (M31, M31) {
 /// All real inputs must climb to the same root; dummy slots are ignored.
 pub(crate) fn note_root_from_real_inputs(
     inputs: &[SpentNote],
+    instrument_input0: bool,
 ) -> Result<[M31; ELEMENTS_PER_BYTES32], String> {
     let mut shared: Option<[M31; ELEMENTS_PER_BYTES32]> = None;
     for (slot, note) in inputs.iter().enumerate() {
         if domain_to_u64(&note.amount) == 0 {
             continue;
         }
-        let root = as_bytes32(&merkle_root_digest(note));
+        let root = as_bytes32(&merkle_root_digest(note, instrument_input0 && slot == 0));
         match shared {
             None => shared = Some(root),
             Some(prev) if prev == root => {}
@@ -864,15 +903,22 @@ fn sum_side(sides: &[[M31; AMOUNT_BITS]]) -> ([u32; AMOUNT_LIMBS], [M31; AMOUNT_
 }
 
 pub(crate) fn conservation_carries(witness: &SpendWitness) -> Result<ConservationChains, String> {
+    use zk_ace::stwo::private_note::SpendKind;
+    let money_only = witness.kind == SpendKind::Settlement as u32
+        || witness.kind == SpendKind::Issue as u32;
     let inflow: Vec<[M31; AMOUNT_BITS]> = witness
         .inputs
         .iter()
-        .map(|n| amount_bits(domain_to_u64(&n.amount)))
+        .enumerate()
+        .filter(|(slot, _)| !money_only || *slot == 1)
+        .map(|(_, n)| amount_bits(domain_to_u64(&n.amount)))
         .collect();
     let mut outflow: Vec<[M31; AMOUNT_BITS]> = witness
         .outputs
         .iter()
-        .map(|n| amount_bits(domain_to_u64(&n.amount)))
+        .enumerate()
+        .filter(|(slot, _)| !money_only || *slot == 1)
+        .map(|(_, n)| amount_bits(domain_to_u64(&n.amount)))
         .collect();
     outflow.push(amount_bits(witness.fee));
     outflow.push(amount_bits(witness.public_amount));
@@ -966,6 +1012,7 @@ mod witness_tests {
             outputs: vec![note_with(700), note_with(250)],
             fee: 50,
             public_amount: 0,
+            kind: 1,
             note_root: [M31(0); ELEMENTS_PER_BYTES32],
             policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
             attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],
@@ -1022,7 +1069,7 @@ pub(crate) fn witness_columns(
     };
 
     constant(&witness.asset);
-    for note in &witness.inputs {
+    for (slot, note) in witness.inputs.iter().enumerate() {
         constant(&note.rev);
         constant(&note.period);
         // The period viewing key and its commitment, which ownership binds to
@@ -1053,7 +1100,7 @@ pub(crate) fn witness_columns(
             PermRole::NullifierKeyCommitment,
         )));
         let commitment = digest_of(&sponge_inputs(
-        private_note_tag(tag::NOTE_COMMITMENT),
+        private_note_tag(note_domain(instrument_slot(witness.kind, true, slot))),
         &seq(&[
                     &witness.asset,
                     &owner_com,
@@ -1210,6 +1257,117 @@ pub(crate) fn outflow_carry_high_columns(witness: &SpendWitness) -> Result<Vec<V
         .collect())
 }
 
+/// PNS12 columns appended after the PNS11 columns.
+///
+/// Order matches the AIR: inflow carries, outflow carries, the inverse of the
+/// document commitment's first limb, the payee bit-sum inverse, and the
+/// issued-face bit-sum inverse. Kinds other than settlement and issue fill
+/// every column with zero.
+pub(crate) fn instrument_carry_columns(witness: &SpendWitness) -> Result<Vec<Vec<M31>>, String> {
+    use zk_ace::stwo::private_note::SpendKind;
+    let settlement = witness.kind == SpendKind::Settlement as u32;
+    let issue = witness.kind == SpendKind::Issue as u32;
+    let (in_carry, out_carry) = if settlement {
+        instrument_identity_carries(witness)?
+    } else {
+        ([M31(0); AMOUNT_LIMBS], [M31(0); AMOUNT_LIMBS])
+    };
+    let mut columns = Vec::new();
+    for carry in in_carry {
+        columns.push(vec![carry; TRACE_LEN]);
+    }
+    for carry in out_carry {
+        columns.push(vec![carry; TRACE_LEN]);
+    }
+    let (rho_inv, payee_inv, face_inv) = instrument_inverses(witness, settlement, issue)?;
+    columns.push(vec![rho_inv; TRACE_LEN]);
+    columns.push(vec![payee_inv; TRACE_LEN]);
+    columns.push(vec![face_inv; TRACE_LEN]);
+    Ok(columns)
+}
+
+fn instrument_identity_carries(
+    witness: &SpendWitness,
+) -> Result<([M31; AMOUNT_LIMBS], [M31; AMOUNT_LIMBS]), String> {
+    let remaining = domain_to_u64(&witness.inputs[0].amount);
+    let paid = domain_to_u64(&witness.outputs[1].amount);
+    let next = domain_to_u64(&witness.outputs[0].amount);
+    let flag = next >> 63;
+    let low = next & ((1u64 << 63) - 1);
+    if remaining == 0 || remaining >= 1u64 << 63 {
+        return Err("settlement input must be an open instrument claim".into());
+    }
+    if paid == 0 || paid >= 1u64 << 63 {
+        return Err("payee amount must be a positive money amount below 2^63".into());
+    }
+    let left = remaining as u128 + flag as u128 * low as u128;
+    let right = paid as u128 + (1 - flag) as u128 * low as u128;
+    if left != right {
+        return Err("instrument remaining does not match the payment".into());
+    }
+    let remaining_bits = amount_bits(remaining);
+    let paid_bits = amount_bits(paid);
+    let low_bits = amount_bits(low);
+    let mut left_terms = vec![remaining_bits];
+    let mut right_terms = vec![paid_bits];
+    if flag == 1 {
+        left_terms.push(low_bits);
+    } else {
+        right_terms.push(low_bits);
+    }
+    let (left_limbs, in_carry) = sum_side(&left_terms);
+    let (right_limbs, out_carry) = sum_side(&right_terms);
+    for k in 0..AMOUNT_LIMBS {
+        if left_limbs[k] != right_limbs[k] {
+            return Err(format!("instrument limb {k} does not balance"));
+        }
+    }
+    if in_carry[AMOUNT_LIMBS - 1].0 != 0 || out_carry[AMOUNT_LIMBS - 1].0 != 0 {
+        return Err("instrument identity overflows 64 bits".into());
+    }
+    Ok((in_carry, out_carry))
+}
+
+fn instrument_inverses(
+    witness: &SpendWitness,
+    settlement: bool,
+    issue: bool,
+) -> Result<(M31, M31, M31), String> {
+    if !settlement && !issue {
+        return Ok((M31(0), M31(0), M31(0)));
+    }
+    let rho = if settlement {
+        &witness.inputs[0].rho
+    } else {
+        &witness.outputs[0].rho
+    };
+    if rho[0].0 == 0 {
+        return Err("instrument document commitment must have a nonzero first limb".into());
+    }
+    let rho_inv = M31(rho[0].0).inverse();
+    let bit_sum = |amount: u64| amount_bits(amount).iter().map(|bit| bit.0).sum::<u32>();
+    if settlement {
+        let paid = domain_to_u64(&witness.outputs[1].amount);
+        let sum = bit_sum(paid);
+        if sum == 0 {
+            return Err("payee amount is zero".into());
+        }
+        Ok((rho_inv, M31(sum).inverse(), M31(0)))
+    } else {
+        let face = domain_to_u64(&witness.outputs[0].amount);
+        if face == 0 || face >= 1u64 << 63 {
+            return Err("issued face must be a positive open claim".into());
+        }
+        if domain_to_u64(&witness.inputs[0].amount) != 0
+            || domain_to_u64(&witness.outputs[1].amount) != 0
+        {
+            return Err("issue pads its money slots with zero amounts".into());
+        }
+        let sum = bit_sum(face);
+        Ok((rho_inv, M31(0), M31(sum).inverse()))
+    }
+}
+
 /// The PNS10 columns appended after [`main_trace`]: per amount, in the order
 /// the conservation argument consumes them, the inverse of (low-31-bit sum
 /// - 31) for the low and then the high 32-bit half.
@@ -1329,6 +1487,7 @@ mod layout_tests {
                 .collect(),
             fee: 100,
             public_amount: 0,
+            kind: 1,
             note_root: [M31(0); ELEMENTS_PER_BYTES32],
             policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
             attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],
@@ -1568,9 +1727,10 @@ mod checker_tests {
         // Block two is the keystone: before it, a proof shows only that some
         // permutations ran. Blocks three through seven constrain values that
         // only mean anything once this holds.
-        let trace = main_trace(&sample_spend()).unwrap();
+        let witness = sample_spend();
+        let trace = main_trace(&witness).unwrap();
         let pre = preprocessed_columns();
-        let violations = check_boundaries(&trace, &pre);
+        let violations = check_boundaries(&trace, &pre, witness.kind);
         assert!(
             violations.is_empty(),
             "{} boundary violations, first three: {:?}",
@@ -1699,7 +1859,11 @@ fn declared_length(role: PermRole) -> Option<(u32, u32)> {
 /// Check block two: that every permutation starts from the state the schedule
 /// says it should, rather than merely being a permutation.
 #[allow(dead_code)]
-pub(crate) fn check_boundaries(main: &[Vec<M31>], pre: &[Vec<M31>]) -> Vec<Violation> {
+pub(crate) fn check_boundaries(
+    main: &[Vec<M31>],
+    pre: &[Vec<M31>],
+    kind: u32,
+) -> Vec<Violation> {
     let names = preprocessed_column_names();
     let sel =
         |id: &str, row: usize| -> u32 { pre[names.iter().position(|n| n == id).unwrap()][row].0 };
@@ -1788,6 +1952,12 @@ pub(crate) fn check_boundaries(main: &[Vec<M31>], pre: &[Vec<M31>]) -> Vec<Viola
                 detail: format!("{role:?} frames {}, should frame {length}", main[0][row].0),
             });
         }
+        let domain = if matches!(role, PermRole::NoteCommitment) {
+            let (is_input, slot, _) = perm_role(perm).expect("inside the schedule");
+            note_domain(instrument_slot(kind, is_input, slot))
+        } else {
+            domain
+        };
         if main[1][row] != private_note_tag(domain) {
             out.push(Violation {
                 relation: "sponge start names its relation tag",
@@ -1933,7 +2103,7 @@ pub(crate) fn check_absorbed_sequences(main: &[Vec<M31>], witness: &SpendWitness
             ),
         );
         let commitment = digest_of(&sponge_inputs(
-        private_note_tag(tag::NOTE_COMMITMENT),
+        private_note_tag(note_domain(instrument_slot(witness.kind, true, slot))),
         &seq(&[
                     &witness.asset,
                     &owner_com,

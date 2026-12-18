@@ -10,6 +10,12 @@ use crate::{MAX_INPUTS, MAX_OUTPUTS};
 pub enum SpendKind {
     Transfer = 1,
     Unshield = 2,
+    /// Spend an instrument note and a payment note. Output 0 is the updated
+    /// instrument; output 1 is the payee. No change output.
+    Settlement = 3,
+    /// Create the first instrument note. Input 0 is a zero dummy, input 1 pays
+    /// the fee exactly, output 0 is the instrument, output 1 is a zero dummy.
+    Issue = 4,
 }
 
 /// All consensus-visible values bound by a private-note STARK.

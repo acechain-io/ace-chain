@@ -85,6 +85,7 @@ pub(crate) fn spend_witness_from_openings(
         outputs: created,
         fee,
         public_amount: if kind == SpendKind::Unshield { public_amount } else { 0 },
+        kind: kind as u32,
         note_root: [M31(0); ELEMENTS_PER_BYTES32],
         policy_pseudonym: [M31(0); ELEMENTS_PER_BYTES32],
         attribute_gate: [M31(0); ELEMENTS_PER_BYTES32],
@@ -164,15 +165,19 @@ pub fn prove_from_openings(
     // Live spends must keep the chain Merkle openings. Rewriting them onto a
     // synthetic tree makes the proof verify against a root the node never
     // recorded as a spend anchor.
-    witness.note_root = note_root_from_real_inputs(&witness.inputs)
-        .map_err(|e| format!("private-note Merkle openings: {e}"))?;
+    witness.note_root = note_root_from_real_inputs(
+        &witness.inputs,
+        kind == SpendKind::Settlement,
+    )
+    .map_err(|e| format!("private-note Merkle openings: {e}"))?;
     let mut public = public_inputs_from_witness(&witness);
     public.kind = M31(kind as u32);
     public.output_delivery = output_delivery;
     public.canonical_amounts = ace_private_note::circuit_has_canonical_amounts(&circuit_id);
     public.two_bit_outflow_carry = ace_private_note::circuit_has_two_bit_outflow_carry(&circuit_id);
+    public.instrument_settlement = ace_private_note::circuit_settles_instrument(&circuit_id);
     match kind {
-        SpendKind::Transfer => {
+        SpendKind::Transfer | SpendKind::Settlement | SpendKind::Issue => {
             public.boundary_asset = bytes_to_elements(&asset_id);
             public.transparent_destination = [M31(0); ELEMENTS_PER_BYTES32];
             public.public_amount = u64_to_domain_elements(0);
@@ -232,6 +237,8 @@ impl PrivateNoteBoundProof {
         public.canonical_amounts = ace_private_note::circuit_has_canonical_amounts(&self.circuit_id);
         public.two_bit_outflow_carry =
             ace_private_note::circuit_has_two_bit_outflow_carry(&self.circuit_id);
+        public.instrument_settlement =
+            ace_private_note::circuit_settles_instrument(&self.circuit_id);
         public.boundary_asset = bytes_to_elements(&self.boundary_asset);
         public.note_root = bytes_to_elements(&self.note_root);
         public.nullifiers = [
@@ -301,6 +308,8 @@ pub fn pack_private_note_op(
     let kind = match bound.kind {
         SpendKind::Transfer => WireSpendKind::Transfer,
         SpendKind::Unshield => WireSpendKind::Unshield,
+        SpendKind::Settlement => WireSpendKind::Settlement,
+        SpendKind::Issue => WireSpendKind::Issue,
     };
     let spend = BoundPrivateNoteSpend {
         proof: bound.proof.clone(),

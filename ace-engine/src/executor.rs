@@ -3595,7 +3595,10 @@ pub fn is_self_authorizing_private_note(payload: &[u8]) -> bool {
     matches!(
         TransactionOp::decode(payload),
         Ok(TransactionOp::PrivateNote {
-            op: PrivateNoteOp::Transfer(_) | PrivateNoteOp::Unshield(_)
+            op: PrivateNoteOp::Transfer(_)
+                | PrivateNoteOp::Unshield(_)
+                | PrivateNoteOp::Settlement(_)
+                | PrivateNoteOp::Issue(_)
         })
     )
 }
@@ -3749,7 +3752,9 @@ pub fn execute_private_note_block_with_verifier(
         .filter_map(|r| r.as_ref().ok())
     {
         let inputs = match &candidate.op {
-            PrivateNoteOp::Transfer(op) => &op.inputs,
+            PrivateNoteOp::Transfer(op)
+            | PrivateNoteOp::Settlement(op)
+            | PrivateNoteOp::Issue(op) => &op.inputs,
             PrivateNoteOp::Unshield(op) => &op.inputs,
             PrivateNoteOp::Shield(_) => continue,
         };
@@ -3765,6 +3770,16 @@ pub fn execute_private_note_block_with_verifier(
             PrivateNoteOp::Transfer(op) => proof_requests.push(PrivateNoteProofRequest {
                 tx_hash: candidate.tx_hash,
                 public: op.public_inputs(anchor),
+                proof: &op.proof,
+            }),
+            PrivateNoteOp::Settlement(op) => proof_requests.push(PrivateNoteProofRequest {
+                tx_hash: candidate.tx_hash,
+                public: op.public_inputs_as(anchor, ace_runtime::types::private_note::SpendKind::Settlement),
+                proof: &op.proof,
+            }),
+            PrivateNoteOp::Issue(op) => proof_requests.push(PrivateNoteProofRequest {
+                tx_hash: candidate.tx_hash,
+                public: op.public_inputs_as(anchor, ace_runtime::types::private_note::SpendKind::Issue),
                 proof: &op.proof,
             }),
             PrivateNoteOp::Unshield(op) => proof_requests.push(PrivateNoteProofRequest {
@@ -3832,7 +3847,9 @@ pub fn execute_private_note_block_with_verifier(
                     }
                 }
                 let anchor = match &candidate.op {
-                    PrivateNoteOp::Transfer(op) => op.inputs.first().map(|i| i.merkle_root),
+                    PrivateNoteOp::Transfer(op)
+                    | PrivateNoteOp::Settlement(op)
+                    | PrivateNoteOp::Issue(op) => op.inputs.first().map(|i| i.merkle_root),
                     PrivateNoteOp::Unshield(op) => op.inputs.first().map(|i| i.merkle_root),
                     PrivateNoteOp::Shield(_) => None,
                 }
@@ -3910,7 +3927,10 @@ fn verify_private_note_candidate(
             }
             sender
         }
-        PrivateNoteOp::Transfer(_) | PrivateNoteOp::Unshield(_) => {
+        PrivateNoteOp::Transfer(_)
+        | PrivateNoteOp::Unshield(_)
+        | PrivateNoteOp::Settlement(_)
+        | PrivateNoteOp::Issue(_) => {
             if tx.attestation.idcom != ANONYMOUS_SPENDER {
                 return Err(EngineError::InvalidPayload(
                     "a confidential spend must not name a sender".into(),

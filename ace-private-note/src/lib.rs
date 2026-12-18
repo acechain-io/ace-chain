@@ -40,6 +40,16 @@ pub const OUTFLOW_CARRY_CIRCUIT_ID: [u8; 32] = [
     0, 0, 0, 0,
 ];
 
+/// PNS12: PNS11 plus a settlement spend. One input is an instrument note and
+/// one is a payment note; one output is the updated instrument and one is the
+/// payee. Money notes keep [`poseidon::note_commitment`]. The instrument uses
+/// a separate domain tag so its face cannot be spent as money. The document
+/// commitment is the instrument's `rho`, inside the opening, not a public input.
+pub const INSTRUMENT_SETTLEMENT_CIRCUIT_ID: [u8; 32] = [
+    0x50, 0x4e, 0x53, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
+];
+
 /// Whether proofs for `circuit_id` authenticate the output delivery envelopes.
 pub fn circuit_binds_output_delivery(circuit_id: &[u8; 32]) -> bool {
     *circuit_id == DELIVERY_BOUND_CIRCUIT_ID || circuit_has_canonical_amounts(circuit_id)
@@ -47,12 +57,19 @@ pub fn circuit_binds_output_delivery(circuit_id: &[u8; 32]) -> bool {
 
 /// Whether `circuit_id` restricts each amount to one bit decomposition (PNS10 on).
 pub fn circuit_has_canonical_amounts(circuit_id: &[u8; 32]) -> bool {
-    *circuit_id == CANONICAL_AMOUNT_CIRCUIT_ID || *circuit_id == OUTFLOW_CARRY_CIRCUIT_ID
+    *circuit_id == CANONICAL_AMOUNT_CIRCUIT_ID
+        || *circuit_id == OUTFLOW_CARRY_CIRCUIT_ID
+        || *circuit_id == INSTRUMENT_SETTLEMENT_CIRCUIT_ID
 }
 
 /// Whether `circuit_id` carries the outflow side in two bits per limb (PNS11).
 pub fn circuit_has_two_bit_outflow_carry(circuit_id: &[u8; 32]) -> bool {
-    *circuit_id == OUTFLOW_CARRY_CIRCUIT_ID
+    *circuit_id == OUTFLOW_CARRY_CIRCUIT_ID || *circuit_id == INSTRUMENT_SETTLEMENT_CIRCUIT_ID
+}
+
+/// Whether `circuit_id` can prove an instrument issue or settlement.
+pub fn circuit_settles_instrument(circuit_id: &[u8; 32]) -> bool {
+    *circuit_id == INSTRUMENT_SETTLEMENT_CIRCUIT_ID
 }
 
 pub mod amount;
@@ -66,13 +83,14 @@ pub mod statement;
 #[cfg(feature = "stark")]
 pub mod viewing;
 
-pub use amount::{conserve, AmountError};
+pub use amount::{conserve, settle_instrument, AmountError, INSTRUMENT_REFUND_FLAG};
 #[cfg(feature = "stark")]
 pub use identity::owner_commitment;
 pub use merkle::{MerklePath, MerklePathError, MerklePathItem};
 #[cfg(feature = "poseidon")]
 pub use poseidon::{
-    bytes32_is_canonical, note_commitment, nullifier, private_note_empty_leaf, private_note_leaf,
+    bytes32_is_canonical, instrument_note_commitment, note_commitment, nullifier,
+    private_note_empty_leaf, private_note_leaf,
     private_note_parent, vc_attestation_leaf, PoseidonError,
 };
 #[cfg(feature = "poseidon")]
@@ -110,6 +128,7 @@ mod schedule_budget {
     const _: () = assert!(Domain::Viewing as u32 == AirDomain::VIEWING);
     const _: () = assert!(Domain::ViewingCommitment as u32 == AirDomain::VIEWING_COMMITMENT);
     const _: () = assert!(Domain::DummySlot as u32 == AirDomain::DUMMY_SLOT);
+    const _: () = assert!(Domain::InstrumentNote as u32 == AirDomain::INSTRUMENT_NOTE);
     // A spent note climbs the whole tree, and the tree is the depth this
     // crate builds its Merkle paths for.
     const _: () =

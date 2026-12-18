@@ -10,7 +10,7 @@ use stwo::core::fields::m31::M31;
 use super::air::{
     private_note_air::PrivateNoteEval,
     private_note_schedule::{
-        LOG_TRACE_SIZE, NUM_CANONICAL_AMOUNT_COLUMNS, NUM_MAIN_COLUMNS,
+        LOG_TRACE_SIZE, NUM_CANONICAL_AMOUNT_COLUMNS, NUM_INSTRUMENT_COLUMNS, NUM_MAIN_COLUMNS,
         NUM_OUTFLOW_CARRY_HIGH_COLUMNS, NUM_PREPROCESSED_COLUMNS,
     },
     private_note_trace::preprocessed_columns,
@@ -198,6 +198,9 @@ pub fn verify_private_note(
     }
     if public_inputs.two_bit_outflow_carry {
         main_columns += NUM_OUTFLOW_CARRY_HIGH_COLUMNS;
+    }
+    if public_inputs.instrument_settlement {
+        main_columns += NUM_INSTRUMENT_COLUMNS;
     }
     let trace_sizes: Vec<u32> = vec![LOG_TRACE_SIZE; main_columns];
     commitment_scheme.commit(
