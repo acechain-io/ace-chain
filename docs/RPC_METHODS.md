@@ -73,7 +73,7 @@ Related methods: `ace_getPrivateNoteRoot`, `ace_getPrivateNoteCommitment`,
 
 - `ace_getBalance`, `ace_getNativeToken`, `ace_getTokenMint`, `ace_getTokenBalance`, `ace_getOwnedTokens`
 - `ace_getNftCollection`, `ace_getNft`, `ace_getNftPayload`, `ace_getNftsByOwner`
-- `ace_getVadarSa2Payload` — SA2 lookup; on-chain sealed-mnemonic write is refused on the public image
+- `ace_getVadarSa2Payload` — SA2 lookup by DiscoveryID plus owner-bound collection id; on-chain sealed-mnemonic write is refused on the public image
 
 See [Native NFT](NATIVE_NFT.md).
 

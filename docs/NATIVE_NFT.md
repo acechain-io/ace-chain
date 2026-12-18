@@ -137,8 +137,10 @@ base units per envelope byte.
   collection flags; it does not check that an envelope is well formed or sealed
   to the recipient's keys. Recipients must treat a payload that fails to
   decrypt as invalid.
-- **Burning does not erase content.** A burn marks the item burned and clears
-  its owner; the envelope remains in chain state and history.
+- **Burning deletes the envelope.** The burn instruction names the stored
+  envelope length and pays the storage fee for those bytes. A length that does
+  not match is rejected before anything is deleted. The burned record stays,
+  marked burned, with no owner and no payload.
 - **Sender binding is classical.** Confidentiality relies on X25519 and
   ML-KEM-768 together; the binding to the sender's key rests on X25519 alone.
 - **Content is on chain only.** Off-chain blobs referenced by URI are not part
@@ -164,7 +166,7 @@ object. See [N-VM portability](NVM_PORTABILITY_NOT_ECOSYSTEM_AFFILIATION.md).
 - `ace_getNft`
 - `ace_getNftPayload`
 - `ace_getNftsByOwner`
-- `ace_getVadarSa2Payload` — SA2 (sealed mnemonic) payload lookup
+- `ace_getVadarSa2Payload` — SA2 (sealed mnemonic) payload lookup by DiscoveryID and owner-bound collection id
 
 On the public / non-`devnet` node, **on-chain SA2 (sealed mnemonic in NFT
 history) is refused**. Wallets should keep SA2 material local. Call

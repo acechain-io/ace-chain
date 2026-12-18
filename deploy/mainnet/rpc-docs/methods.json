@@ -111,8 +111,13 @@
     },
     {
       "name": "Encrypted NFTs",
-      "text": "Post-quantum encrypted NFT content. The wallet encrypts locally with X25519 + ML-KEM-768 and stores the ciphertext on chain (up to 512 KiB). The minting wallet seals it to the recipient's keys, so content harvested now can't be cracked later by a quantum computer. Good for private messages, unlockable content and sealed digital goods.",
+      "text": "Post-quantum encrypted NFT content. The wallet encrypts locally with X25519 + ML-KEM-768 and stores the ciphertext on chain (up to 512 KiB). The minting wallet seals it to the recipient's keys, so content harvested now can't be cracked later by a quantum computer. Good for private messages, unlockable content, sealed digital goods and commercial document payloads.",
       "link": "#m-ace_buildNftMintUniqueEncrypted"
+    },
+    {
+      "name": "Commercial document eNFTs",
+      "text": "Invoices, credit notes, pledges, settlements and other commercial paper as typed on-chain documents with deterministic ids, typed edges, an enforced acyclic DAG, lifecycle states, credit-note consumption and consensus-checked exposure caps. Each document's confidential payload travels as a post-quantum encrypted NFT (X25519 + ML-KEM-768) owned by an idcom, so paper and payment settle in the same block. Build with the Graph SDK (@acechain/ace-graph) or the document graph RPC methods.",
+      "link": "#g-graph"
     },
     {
       "name": "Verifiable Credentials",
@@ -151,6 +156,161 @@
       {
         "title": "Submit and verify",
         "text": "Submit the signed transaction, then read finality and state from the same endpoint. Every write is visible to every VM."
+      }
+    ],
+    "vision": {
+      "lede": "Trade runs on three things that today live in separate systems: money through banks, paper through email and ERP, and permission through directories and access tickets. ACE puts all three on one state, carried by the same cryptographic primitives, so a wallet can receive funds, receive an invoice and prove a credential without leaving the account. The same state runs every VM, so a dApp brings its contracts and its liquidity over without a bridge between VMs.",
+      "note": "Invoices, receipts and payslips arrive in your wallet like messages: no portal logins, no chasing PDFs across sites."
+    },
+    "areas": [
+      {
+        "id": "money",
+        "vision_title": "Money",
+        "vision_text": "Value moves as chain state: encrypted balances and shielded private notes, one ledger shared by every VM, and a flat fee per transaction. A contract can spend from the same balance the wallet shows, without a bridge between VMs.",
+        "title": "Money: what a developer can build",
+        "lede": "Every app needs a way to move value. On ACE that is one balance on one chain, final in under a second, private when it needs to be.",
+        "intro": [
+          "An ACE balance belongs to an identity (the account's id_com), not to a public key. A payment is a signed transaction that becomes final when two thirds of validators vote; the EVM, Solana, Move and Tron engines execute against the same state, so funds never need to be wrapped or bridged between them.",
+          "Privacy is per transaction. The encrypted lane hides the contents of a transaction until its order is final, and private notes shield amounts and recipients while still letting the wallet hand an auditor a viewing key scoped to one month."
+        ],
+        "use_cases": [
+          {
+            "title": "Privacy payroll",
+            "text": "Pay a distributed team in one run: the wallet authorizes a batch of transfers with one STARK proof, so no public key or per-payment signature goes on chain, and private notes keep amounts off the public ledger. A viewing key scoped to the month gives the auditor a statement and nothing else.",
+            "uses": [
+              { "label": "ZK-ACE batch", "href": "/docs#m-ace_submitZkBatch" },
+              { "label": "Encrypted lane", "href": "/docs#g-encrypted" },
+              { "label": "Account SDK", "href": "/sdk#account" }
+            ]
+          },
+          {
+            "title": "Checkout with finality, not probability",
+            "text": "Release goods on finality instead of a pending transaction. Blocks arrive twice a second and finality is a vote of two thirds of validators, so the confirmation screen is over in about a second; a flat fee per transaction keeps per-order economics predictable.",
+            "uses": [
+              { "label": "Finality status", "href": "/docs#m-ace_getFinalityStatus" },
+              { "label": "Transactions", "href": "/docs#g-transactions" }
+            ]
+          },
+          {
+            "title": "One treasury across VMs",
+            "text": "Hold one balance and let a Solidity contract, a Solana-style program or a Move module spend from it. There is no wrapped copy and no bridge: what the contract reads is what the wallet holds.",
+            "uses": [
+              { "label": "EVM", "href": "/docs#g-evm" },
+              { "label": "Solana-compatible methods", "href": "/docs#g-solana" },
+              { "label": "Tokens", "href": "/docs#g-tokens" }
+            ]
+          },
+          {
+            "title": "Onboarding without seed phrases",
+            "text": "Open an identity with an email and a passphrase, sponsor the first account from a funded key, and the user starts with a balance and an address that also works on Bitcoin, EVM, Solana, Cosmos, Polkadot and Tron.",
+            "uses": [
+              { "label": "Accounts", "href": "/docs#g-accounts" },
+              { "label": "Account SDK", "href": "/sdk#account" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "documents",
+        "vision_title": "Documents and data",
+        "vision_text": "Invoices, credit notes, pledges and settlements become typed state on chain while the files stay in your own store, committed by hash. Corrections are appended, never overwritten, so a receivable carries its own history.",
+        "title": "Documents and data: what a developer can build",
+        "lede": "Commercial paper still moves by email attachment. ACE turns it into a small typed graph that payments and credentials can point at.",
+        "intro": [
+          "A document is a schema, a few fields and a hash; the file never leaves the issuer's storage. The chain enforces the parts that matter at settlement: a pledge moves a consensus-checked exposure cap, so one receivable cannot be financed twice beyond its stated capacity, and only a party to the financing document can release it.",
+          "Every document and edge has a deterministic id derived from its content and parents, so two systems that build the same paper produce the same ids and can verify each other without an integration project. A correction is a new document linked by a supersede edge; the old one stays readable."
+        ],
+        "use_cases": [
+          {
+            "title": "Receivables financing without double-financing",
+            "text": "Submit an invoice, attach the evidence by hash, and pledge it to a financier. The exposure cap is consensus state, not a spreadsheet reconciliation: a second pledge past the cap is rejected by the chain, and releasing it takes a party to the financing document.",
+            "uses": [
+              { "label": "Document graph methods", "href": "/docs#g-graph" },
+              { "label": "Graph SDK", "href": "/sdk#graph" },
+              { "label": "Exposure reads", "href": "/docs#m-ace_getGraphExposure" }
+            ]
+          },
+          {
+            "title": "An ERP or billing connector",
+            "text": "Upload hashes and read state from the system that already owns the file. Invoice status, credit notes and settlements come back as typed reads instead of PDF parsing, and the files never move.",
+            "uses": [
+              { "label": "Graph SDK", "href": "/sdk#graph" },
+              { "label": "Accounts", "href": "/docs#g-accounts" }
+            ]
+          },
+          {
+            "title": "A business wallet that is also an inbox",
+            "text": "Counterparties receive the paper, the payment request and the remittance advice in the same account that signs, encrypted to the identity. There is no portal login per counterparty and no chasing PDFs across sites.",
+            "uses": [
+              { "label": "Encrypted lane", "href": "/docs#g-encrypted" },
+              { "label": "Document graph methods", "href": "/docs#g-graph" },
+              { "label": "Accounts", "href": "/docs#g-accounts" }
+            ]
+          },
+          {
+            "title": "Sealed contract delivery",
+            "text": "Deliver the document, its evidence and the unlockable content together as a post-quantum encrypted NFT. The recipient opens it locally; content harvested today cannot be cracked later.",
+            "uses": [
+              { "label": "Native NFTs", "href": "/docs#g-nft" },
+              { "label": "Encrypted mint", "href": "/docs#m-ace_buildNftMintUniqueEncrypted" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "identity",
+        "vision_title": "Identity and authorization",
+        "vision_text": "The account is the identity; keys, algorithms and permissions are things you attach to it. Swap a key without changing the address, authorize with a proof instead of a signature, and gate value on credentials that never put personal data on chain.",
+        "title": "Identity and authorization: what a developer can build",
+        "lede": "Most chains equate an account with a key. Here the account is an identity commitment, and authorization is a separate layer you can change while everything else stays put.",
+        "intro": [
+          "An ACE account is keyed by id_com, a commitment to the identity root. The signing key is one attribute: keys can be added per algorithm (Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s) and replaced by a transaction, while the address, balances, documents and history stay where they are. That turns a post-quantum migration into a key change rather than a migration project.",
+          "Authorization can also be a zero-knowledge proof. ZK-ACE proves control of the account without publishing a public key or a signature, and one batch proof can authorize many transfers."
+        ],
+        "use_cases": [
+          {
+            "title": "Post-quantum migration without a migration project",
+            "text": "Add an ML-DSA-44 key, or a hash-only SLH-DSA key, move signing to it and retire the old one. Integrations that know the address never notice, and there is no new account to fund.",
+            "uses": [
+              { "label": "Accounts", "href": "/docs#g-accounts" },
+              { "label": "Account SDK", "href": "/sdk#account" }
+            ]
+          },
+          {
+            "title": "Signature-less batch authorization",
+            "text": "Authorize a payout run with one STARK proof: the chain verifies the proof and its binding to the account, and no signer identity appears in the block.",
+            "uses": [
+              { "label": "ZK transfer", "href": "/docs#m-ace_submitZkTransfer" },
+              { "label": "ZK batch", "href": "/docs#m-ace_submitZkBatch" }
+            ]
+          },
+          {
+            "title": "Credential-gated payments and pledges",
+            "text": "Require KYC, credit standing or an authorization before a payment or a pledge. The holder presents only the claims the policy asks for; the chain verifies the claim, not the personal data behind it.",
+            "uses": [
+              { "label": "Verifiable credentials", "href": "/docs#g-vc" },
+              { "label": "VC SDK", "href": "/sdk#vc" }
+            ]
+          },
+          {
+            "title": "Issuer as a service",
+            "text": "Register as a trusted issuer, prove domain control, and issue credentials as encrypted soulbound NFTs that the holder's wallet opens locally. Any account can apply; the founder account reviews each application.",
+            "uses": [
+              { "label": "Become an issuer", "href": "/issuer" },
+              { "label": "VC SDK", "href": "/sdk#vc" },
+              { "label": "Native NFTs", "href": "/docs#g-nft" }
+            ]
+          },
+          {
+            "title": "Remove a signer, keep the identity",
+            "text": "A departing employee's key is rotated out of the account; the address, balances and documents stay, and nothing downstream needs to change. The same operation upgrades a wallet from Ed25519 to ML-DSA-44 without a new account.",
+            "uses": [
+              { "label": "Accounts", "href": "/docs#g-accounts" },
+              { "label": "Account SDK", "href": "/sdk#account" }
+            ]
+          }
+        ],
+        "research": "Revocable authorization paths are in research. The identity is already stored sealed under a credential; the research extends it to composite credentials held by independent custodians, where destroying one component revokes an authorization path, and a regulator, a court or a policy event can release a dormant path without moving the asset or changing the address."
       }
     ],
     "scenarios": [
@@ -344,6 +504,144 @@
           "href": "https://testnet.acechain.io/faq"
         }
       ]
+    },
+    "build_paths": {
+      "title": "What you can build",
+      "lede": "Three paths where ACE changes the economics: documents that used to live in email and ERP, dApps that used to need one deployment and one bridge per chain, and digital goods that used to need a DRM server. Each path lists why it is different here, what to ship, and the methods and packages you will touch.",
+      "tracks": [
+        {
+          "id": "trade-documents",
+          "title": "Trade documents and receivables",
+          "lede": "Invoices, credit notes and pledges are typed state; the file stays off chain, committed by hash. A pledge moves a consensus-enforced exposure cap, so one receivable cannot be financed twice beyond its stated capacity.",
+          "why": [
+            "Credit notes consume the invoice's face across documents, and supersedes or corrections are recorded instead of overwritten, so a receivable carries its own history.",
+            "Financing is a pledge edge with an enforced cap, not a spreadsheet reconciliation; only a party to the financing document can release it.",
+            "Documents, payments and credentials settle on the same identity the wallet signs with, so there is no portal account per counterparty."
+          ],
+          "ship": [
+            "A vertical app for one industry (construction, logistics, agriculture): submit an invoice, attach evidence by hash, request financing.",
+            "A business wallet: receive funds, receive invoices, pledge and settle without leaving the account.",
+            "An ERP or billing connector that uploads hashes and reads state; the files never leave your store."
+          ],
+          "use": [
+            {
+              "label": "Document graph methods",
+              "href": "/docs#g-graph"
+            },
+            {
+              "label": "Graph SDK",
+              "href": "/sdk#graph"
+            },
+            {
+              "label": "Accounts and transactions",
+              "href": "/docs#g-accounts"
+            }
+          ],
+          "proof": {
+            "label": "Protocol reference on the testnet portal",
+            "href": "https://testnet.acechain.io/graph"
+          }
+        },
+        {
+          "id": "multivm-dapps",
+          "title": "Multi-VM dApps",
+          "lede": "Deploy once and serve every engine: EVM contracts, Solana-style programs, Move modules and Tron-style contracts run against one account, one balance and one token ledger.",
+          "why": [
+            "A deposit from Base, Solana or Aptos is minted into the shared ledger and is already the ERC-20 or SPL balance your contract reads; there is no bridge between VMs to deploy, fund or reconcile.",
+            "Cross-VM calls run inside one transaction (0x69): an EVM trade, a Move settlement and an SVM transfer either all apply or none do.",
+            "Withdrawals release against Phase B certificates, not a relayer's promise, and fees are flat: 0.00002 ACE per transaction, EVM gas at a fixed 1 gwei."
+          ],
+          "ship": [
+            "Port an existing EVM dApp with eth_* and the account SDK; keep the contracts, point the wallet at ACE, test on the public testnet.",
+            "Accept one-click liquidity from the chains your users already hold, and quote swaps through OmniRoute from Solidity.",
+            "Build a cross-VM product: EVM front end, Move or SVM settlement, one atomic batch."
+          ],
+          "use": [
+            {
+              "label": "EVM methods",
+              "href": "/docs#g-evm"
+            },
+            {
+              "label": "Solana-compatible methods",
+              "href": "/docs#g-solana"
+            },
+            {
+              "label": "Cross-chain methods",
+              "href": "/docs#g-crosschain"
+            },
+            {
+              "label": "Account SDK",
+              "href": "/sdk#account"
+            },
+            {
+              "label": "Deposit SDK",
+              "href": "/sdk#deposit"
+            }
+          ],
+          "proof": {
+            "label": "n-VM overview on the testnet portal",
+            "href": "https://testnet.acechain.io/nvm.html"
+          }
+        },
+        {
+          "id": "sealed-goods",
+          "title": "Sealed digital goods",
+          "lede": "Sell a file the way you would hand over a package: the buyer's wallet receives an encrypted NFT that only that wallet opens, and the shop is a catalog over that delivery.",
+          "why": [
+            "Content is sealed with X25519 + ML-KEM-768, so a copy of the ciphertext collected today stays closed to a future quantum machine, unlike classical ECIES unlockables.",
+            "Delivery goes to the buyer's id_com, not an account on your server: no DRM server to run and no portal login for the buyer.",
+            "Purchased goods default to soulbound or sticky, so seats, transfers and resale are a license decision rather than an OpenSea default."
+          ],
+          "ship": [
+            "A storefront for one vertical (ebooks, courses, software packs, tickets, licenses) with creator splits and coupons.",
+            "A reader or viewer that opens the envelope in the wallet and stamps a forensic watermark before playback.",
+            "A publisher dashboard: previews, review, packages committed by hash, and a library view for buyers."
+          ],
+          "use": [
+            {
+              "label": "Native NFTs",
+              "href": "/docs#g-nft"
+            },
+            {
+              "label": "Encrypted lane",
+              "href": "/docs#g-encrypted"
+            },
+            {
+              "label": "Verifiable credentials",
+              "href": "/docs#g-vc"
+            },
+            {
+              "label": "Deposit SDK",
+              "href": "/sdk#deposit"
+            }
+          ],
+          "proof": {
+            "label": "DiMeDe storefront on the testnet portal",
+            "href": "https://testnet.acechain.io/dimede"
+          }
+        }
+      ],
+      "more": [
+        "Wallet as an inbox: payment requests, remittance advice and document hand-offs travel as encrypted messages bound to the same identity that signs.",
+        "Credential-gated apps: gate an asset, a discount or a credit line on a verifiable credential without storing personal data on chain.",
+        "Payments to an identifier: HFIPay maps a human-readable handle to a deposit address while the claim stays anonymous.",
+        "Private settlement: shielded notes and an encrypted lane for quotes, payroll and M&A flows."
+      ],
+      "note": "On-chain content is 64 KiB in Phase 1; larger media ship as an off-chain ciphertext blob bound by a content commitment.",
+      "roadmap": [
+        {
+          "title": "Liquid spot order book",
+          "text": "The order-book program is compiled and queried read-only; markets are disabled on the testnet."
+        },
+        {
+          "title": "Cross-chain intents",
+          "text": "The intent and settlement engine ships as a library; the on-chain settle opcode is reserved, not executable."
+        },
+        {
+          "title": "Protocol-level event hooks",
+          "text": "Deterministic post-execution hooks and a finality-aware event stream with resumable cursors, spanning n-VM calls, bridges, Bitcoin and private data."
+        }
+      ]
     }
   },
   "wallet": [
@@ -378,7 +676,8 @@
     "oUSDC, the ACE representation of USDC on Base, deposited and withdrawn through the ACE cross-chain vault on Base. oUSDC has 6 decimals and is also reachable from the EVM as an ERC-20 contract at its runtime ERC-20 address.",
     "Phase B withdrawal proofs: Merkle proofs of withdrawals under the withdrawals root that ACE validators certify, which the Base vault verifies before it releases funds.",
     "Account freeze by the founder account: the founder account can freeze an individual account. A frozen account cannot send tokens (including oUSDC), request cross-chain withdrawals or place orders; it can still receive, and its native ACE balance and transfers are not affected. Freezing and unfreezing are ordinary on-chain transactions recorded in blocks.",
-    "Verifiable credentials: an on-chain registry of trusted credential issuers, which the founder account maintains and any account may apply to join, and of credential attestations that registered issuers sign. Credentials and personal data stay off chain."
+    "Verifiable credentials: an on-chain registry of trusted credential issuers, which the founder account maintains and any account may apply to join, and of credential attestations that registered issuers sign. Credentials and personal data stay off chain.",
+    "Commercial documents as eNFTs: invoices, credit notes, pledges, settlements and other commercial paper as typed on-chain documents with deterministic ids, typed edges forming an enforced acyclic DAG, lifecycle states, credit-note consumption and consensus-checked exposure caps. Confidential payloads are sealed as post-quantum encrypted NFTs (X25519 + ML-KEM-768) owned by an idcom. The Graph SDK (@acechain/ace-graph) builds byte-identical payloads and pre-checks DAG and exposure invariants."
   ],
   "groups": [
     {
@@ -4442,7 +4741,7 @@
       ],
       "result": {
         "type": "object",
-        "description": "payload_hex, encryption (acegf-hybrid-kem-v3), envelope_len (bytes), storage_fee (base units, 1,000 per envelope byte, charged on top of the flat transaction fee) and max_onchain_envelope_bytes (524288). Sign the attestation over payload_hex with the key of the account that is the collection's authority and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The node does not inspect the envelope: the minting wallet seals it to the recipient's keys, and the chain does not verify this. A later owner who receives the item by transfer cannot decrypt it. The transaction fails if the collection does not exist, is paused or does not allow encrypted payloads, the signer is not its authority, the envelope is empty, or the recipient's receive policy refuses the credit."
+        "description": "payload_hex, encryption (acegf-hybrid-kem-v3), envelope_len (bytes), storage_fee (base units at 1,000 per charged storage byte; covers the mint metadata and envelope, charged on top of the flat transaction fee) and max_onchain_envelope_bytes (524288). Sign the attestation over payload_hex with the key of the account that is the collection's authority and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The node does not inspect the envelope: the minting wallet seals it to the recipient's keys, and the chain does not verify this. A later owner who receives the item by transfer cannot decrypt it. The transaction fails if the collection does not exist, is paused or does not allow encrypted payloads, the signer is not its authority, the envelope is empty, or the recipient's receive policy refuses the credit."
       },
       "example": {
         "params": [
@@ -4535,7 +4834,7 @@
       ],
       "result": {
         "type": "object",
-        "description": "payload_hex. Sign the attestation over payload_hex with the key of the account that owns the item and submit it with ace_submitSignedPayload; this method only encodes the payload and does not read or change chain state. The transaction fails if the collection is not burnable, the item does not exist or is already burned, or the signer is not its owner. A burned item keeps its record, marked burned, and leaves the owner's list."
+        "description": "payload_hex and storage_fee. The payload records the item's stored envelope length; burning pays that many bytes of storage fee, and the transaction fails before deleting anything if the length does not match. Sign the attestation over payload_hex with the key of the account that owns the item and submit it with ace_submitSignedPayload. This method reads the item to price the burn and does not change chain state. The transaction fails if the collection is not burnable, the item does not exist or is already burned, or the signer is not its owner. A burned item keeps its record, marked burned, and its envelope is deleted."
       },
       "example": {
         "params": [
@@ -4543,7 +4842,8 @@
           "0"
         ],
         "result": {
-          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003..."
+          "payload_hex": "200000000000000000000000000000000000000000000000000000000000000003...",
+          "storage_fee": 0
         }
       },
       "errors": [
@@ -4567,7 +4867,7 @@
       ],
       "result": {
         "type": "object | null",
-        "description": "collection_id_hex, authority, update_authority, name, symbol, base_uri, standard (0, Unique721), flags, transferable, burnable, encrypted_payload_allowed, paused, verified, and next_token_id, total_minted and total_burned as decimal strings. null when no such collection exists."
+        "description": "collection_id_hex, authority, name, symbol, base_uri, standard (0, Unique721), flags, transferable, burnable, encrypted_payload_allowed, paused, verified, and next_token_id, total_minted and total_burned as decimal strings. null when no such collection exists."
       },
       "example": {
         "params": [
@@ -4576,7 +4876,6 @@
         "result": {
           "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
           "authority": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
-          "update_authority": "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx",
           "name": "Example Collection",
           "symbol": "EXC",
           "base_uri": "https://example.org/nft/",
@@ -4619,7 +4918,7 @@
       ],
       "result": {
         "type": "object | null",
-        "description": "collection_id_hex, token_id, owner_idcom, uri, content_commitment (hex), payload_mode (0 none, 1 URI pointer, 2 on-chain ciphertext), encryption and encryption_label (none, acegf-hybrid-kem-v3 or vadar-sa2), flags, soulbound, burned, has_payload, kind, content_type, content_type_label and commitment_binds. A burned item is still returned, with burned true. null when no such item exists."
+        "description": "collection_id_hex, token_id, owner_idcom, owner_idcom_hex (the authoritative owner for a membership check; the owner index is advisory), uri, content_commitment (hex), payload_mode (0 none, 1 URI pointer, 2 on-chain ciphertext), encryption and encryption_label (none, acegf-hybrid-kem-v3 or vadar-sa2), flags, soulbound, burned, has_payload, kind, content_type, content_type_label and commitment_binds. A burned item is still returned, with burned true. null when no such item exists."
       },
       "example": {
         "params": [
@@ -4698,26 +4997,42 @@
     {
       "name": "ace_getNftsByOwner",
       "group": "nft",
-      "summary": "Lists the NFTs an account owns.",
+      "summary": "Lists one page of the NFTs an account owns.",
       "params": [
         {
           "name": "owner_idcom_hex",
           "type": "string",
           "required": true,
           "description": "Owner account (ace1... or 32-byte hex)."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "owner_idcom, count, and items, each with collection_id_hex and token_id (decimal string). Burned items and VA-DAR SA2 recovery items are not listed. Read each item with ace_getNft."
+        "description": "owner_idcom, count (items in this page), total (raw owner index length), next_start (cursor for the next page, or null on the last page) and items, each with collection_id_hex and token_id (decimal string). Burned items and VA-DAR SA2 recovery items are not listed. Read each item with ace_getNft."
       },
       "example": {
         "params": [
-          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw"
+          "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
+          0,
+          100
         ],
         "result": {
           "owner_idcom": "ace1qrhmgwfs5cj7juth8azn386snyjyk6skzr5w6vysvm2dhx2d4ffmyxrz6kw",
           "count": 2,
+          "total": 2,
+          "next_start": null,
           "items": [
             {
               "collection_id_hex": "be5fd64504bfdb2a6bf097ea60580f63cb9a9edb0ab937afa21f40aeeb0dd7aa",
@@ -4733,7 +5048,7 @@
       "errors": [
         {
           "code": -32602,
-          "when": "The account is malformed."
+          "when": "The account is malformed, or limit is 0."
         }
       ]
     },
@@ -5626,145 +5941,220 @@
     {
       "name": "ace_getGraphEdgesByParent",
       "group": "graph",
-      "summary": "Lists edges whose parent endpoint is a document.",
+      "summary": "Lists one page of edges whose parent endpoint is a document.",
       "params": [
         {
           "name": "doc_id_hex",
           "type": "string",
           "required": true,
           "description": "32-byte parent document id."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphEdge)."
+        "description": "count (items in this page), total (index length), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphEdge)."
       },
       "example": {
         "params": [
           "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ,
+          0,
+          100
         ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "The document id is not 32 bytes of hex."
+          "when": "The document id is not 32 bytes of hex, or limit is 0."
         }
       ]
     },
     {
       "name": "ace_getGraphEdgesByChild",
       "group": "graph",
-      "summary": "Lists edges whose child endpoint is a document.",
+      "summary": "Lists one page of edges whose child endpoint is a document.",
       "params": [
         {
           "name": "doc_id_hex",
           "type": "string",
           "required": true,
           "description": "32-byte child document id."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphEdge)."
+        "description": "count (items in this page), total (index length), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphEdge)."
       },
       "example": {
         "params": [
           "c842be335ab95e6d7118d0ec117cc382512c18e777fbd84da37dd4f04e82dfa1"
+        ,
+          0,
+          100
         ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "The document id is not 32 bytes of hex."
+          "when": "The document id is not 32 bytes of hex, or limit is 0."
         }
       ]
     },
     {
       "name": "ace_getGraphEdgesByRelation",
       "group": "graph",
-      "summary": "Lists edges carrying a relation id.",
+      "summary": "Lists one page of edges carrying a relation id.",
       "params": [
         {
           "name": "relation_id_hex",
           "type": "string",
           "required": true,
           "description": "32-byte relation id."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphEdge)."
+        "description": "count (items in this page), total (index length), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphEdge)."
       },
       "example": {
         "params": [
           "062ca8b3faa17cb12187bbc6d4e1fc07e55d1a1b6be8d98b63fb473a8f810ade"
+        ,
+          0,
+          100
         ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "The relation id is not 32 bytes of hex."
+          "when": "The relation id is not 32 bytes of hex, or limit is 0."
         }
       ]
     },
     {
       "name": "ace_getGraphDocumentsByIssuer",
       "group": "graph",
-      "summary": "Lists documents issued by an account.",
+      "summary": "Lists one page of documents issued by an account.",
       "params": [
         {
           "name": "issuer_idcom_hex",
           "type": "string",
           "required": true,
           "description": "Issuer account."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphDocument)."
+        "description": "count (items in this page), total (index length), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphDocument)."
       },
       "example": {
         "params": [
           "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ,
+          0,
+          100
         ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "The account is malformed."
+          "when": "The account is malformed, or limit is 0."
         }
       ]
     },
     {
       "name": "ace_getGraphDocumentsBySubject",
       "group": "graph",
-      "summary": "Lists documents whose subject is an account.",
+      "summary": "Lists one page of documents whose subject is an account.",
       "params": [
         {
           "name": "subject_idcom_hex",
           "type": "string",
           "required": true,
           "description": "Subject account."
+        },
+        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
         }
       ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphDocument)."
+        "description": "count (items in this page), total (index length), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphDocument)."
       },
       "example": {
         "params": [
           "ace1qzvxgsz5skc6jvy0q7wqe0sn5phh6cjufjas6nsef4k3cwdlthsy6sqglhx"
+        ,
+          0,
+          100
         ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "The account is malformed."
+          "when": "The account is malformed, or limit is 0."
         }
       ]
     },
@@ -5800,20 +6190,35 @@
     {
       "name": "ace_getGraphSchemas",
       "group": "graph",
-      "summary": "Lists built-in and registered graph schemas.",
-      "params": [],
+      "summary": "Lists one page of built-in and registered graph schemas.",
+      "params": [        {
+          "name": "start",
+          "type": "integer",
+          "required": false,
+          "description": "Start position in the index to read from. Defaults to 0."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Page size. Defaults to 100; larger values are reduced to 100."
+        }
+      ],
       "result": {
         "type": "object",
-        "description": "count and items (each the object from ace_getGraphSchema)."
+        "description": "count (items in this page), total (built-in plus registered schema count), next_start (cursor for the next page, or null on the last page) and items (each the object from ace_getGraphSchema). Built-ins come first, and only the requested page of registered ids is read."
       },
       "example": {
-        "params": [],
+        "params": [
+          0,
+          100
+        ],
         "result": {}
       },
       "errors": [
         {
           "code": -32602,
-          "when": "A parameter is malformed."
+          "when": "start is not an unsigned integer, or limit is 0."
         }
       ]
     },

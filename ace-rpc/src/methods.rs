@@ -74,6 +74,18 @@ const MAX_TOKEN_URI_LEN: usize = 256;
 #[cfg(feature = "faucet")]
 static FAUCET_SUBMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+const DEFAULT_LIST_PAGE: u64 = 100;
+const MAX_LIST_PAGE: u64 = 100;
+
+fn parse_list_page(start: Option<u64>, limit: Option<u64>) -> Result<(u64, u64), RpcError> {
+    if limit == Some(0) {
+        return Err(RpcError::InvalidParameter(
+            "limit must be at least 1".into(),
+        ));
+    }
+    Ok((start.unwrap_or(0), limit.unwrap_or(DEFAULT_LIST_PAGE).min(MAX_LIST_PAGE)))
+}
+
 pub(crate) fn parse_hex32(hex_str: &str, field: &str) -> Result<[u8; 32], RpcError> {
     let trimmed = hex_str.trim();
     let hex = trimmed
@@ -590,15 +602,23 @@ pub trait AceRpc {
     /// that would hand anyone an unlimited offline oracle against the user's
     /// passphrase. Reading it requires the DiscoveryID itself, which is
     /// `HMAC(Kidx, Norm(email))` — i.e. proof of the passphrase + email.
+    /// Pass the owner-bound `collection_id_hex` derived from the Collection
+    /// authority and the DiscoveryID.
     #[method(name = "ace_getVadarSa2Payload")]
     fn get_vadar_sa2_payload(
         &self,
         discovery_id_hex: String,
+        collection_id_hex: String,
     ) -> RpcResult<Option<serde_json::Value>>;
 
-    /// List NFT ownership index entries for an `owner_idcom`.
+    /// List one page of NFT ownership index entries for an `owner_idcom`.
     #[method(name = "ace_getNftsByOwner")]
-    fn get_nfts_by_owner(&self, owner_idcom_hex: String) -> RpcResult<serde_json::Value>;
+    fn get_nfts_by_owner(
+        &self,
+        owner_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
     /// Fetch a graph document by 32-byte `doc_id` hex.
     #[method(name = "ace_getGraphDocument")]
@@ -618,36 +638,62 @@ pub trait AceRpc {
     #[method(name = "ace_getGraphEdge")]
     fn get_graph_edge(&self, edge_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
 
-    /// List edges whose `parent` endpoint is `doc_id`.
+    /// List one page of edges whose `parent` endpoint is `doc_id`.
     #[method(name = "ace_getGraphEdgesByParent")]
-    fn get_graph_edges_by_parent(&self, doc_id_hex: String) -> RpcResult<serde_json::Value>;
+    fn get_graph_edges_by_parent(
+        &self,
+        doc_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
-    /// List edges whose `child` endpoint is `doc_id`.
+    /// List one page of edges whose `child` endpoint is `doc_id`.
     #[method(name = "ace_getGraphEdgesByChild")]
-    fn get_graph_edges_by_child(&self, doc_id_hex: String) -> RpcResult<serde_json::Value>;
+    fn get_graph_edges_by_child(
+        &self,
+        doc_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
-    /// List edges carrying a 32-byte `relation_id`.
+    /// List one page of edges carrying a 32-byte `relation_id`.
     #[method(name = "ace_getGraphEdgesByRelation")]
-    fn get_graph_edges_by_relation(&self, relation_id_hex: String)
-        -> RpcResult<serde_json::Value>;
+    fn get_graph_edges_by_relation(
+        &self,
+        relation_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
-    /// List documents issued by an `issuer_idcom`.
+    /// List one page of documents issued by an `issuer_idcom`.
     #[method(name = "ace_getGraphDocumentsByIssuer")]
-    fn get_graph_documents_by_issuer(&self, issuer_idcom_hex: String)
-        -> RpcResult<serde_json::Value>;
+    fn get_graph_documents_by_issuer(
+        &self,
+        issuer_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
-    /// List documents whose `subject` is `subject_idcom`.
+    /// List one page of documents whose `subject` is `subject_idcom`.
     #[method(name = "ace_getGraphDocumentsBySubject")]
-    fn get_graph_documents_by_subject(&self, subject_idcom_hex: String)
-        -> RpcResult<serde_json::Value>;
+    fn get_graph_documents_by_subject(
+        &self,
+        subject_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
     /// Fetch a graph schema (built-in `ace.*` or registered third-party).
     #[method(name = "ace_getGraphSchema")]
     fn get_graph_schema(&self, schema_id_hex: String) -> RpcResult<Option<serde_json::Value>>;
 
-    /// List built-in and registered graph schemas.
+    /// List one page of built-in and registered graph schemas.
     #[method(name = "ace_getGraphSchemas")]
-    fn get_graph_schemas(&self) -> RpcResult<serde_json::Value>;
+    fn get_graph_schemas(
+        &self,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value>;
 
     /// Fetch the financing exposure of a document (base + outstanding pledged amount).
     #[method(name = "ace_getGraphExposure")]
@@ -1447,6 +1493,10 @@ pub trait AceRpc {
     ) -> RpcResult<serde_json::Value>;
 
     /// Build unsigned NFT `Burn` payload.
+    ///
+    /// Reads the item and writes its stored envelope length into the payload.
+    /// Burning pays the storage fee for those bytes and is rejected before any
+    /// deletion when the length does not match. Does not change chain state.
     #[method(name = "ace_buildNftBurn")]
     fn build_nft_burn(
         &self,
@@ -3529,7 +3579,6 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         Ok(Some(serde_json::json!({
             "collection_id_hex": hex::encode(col.collection_id),
             "authority": native_account_str(&col.authority, self.shared.chain_id),
-            "update_authority": native_account_str(&col.update_authority, self.shared.chain_id),
             "name": col.name,
             "symbol": col.symbol,
             "base_uri": col.base_uri,
@@ -3562,6 +3611,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             "collection_id_hex": hex::encode(item.collection_id),
             "token_id": item.token_id.to_string(),
             "owner_idcom": native_account_str(&item.owner_idcom, self.shared.chain_id),
+            // The item record is the authority on ownership. The owner index is
+            // advisory and stops growing at `MAX_OWNER_NFTS`, so a membership
+            // check must read this rather than walk `ace_getNftsByOwner`.
+            "owner_idcom_hex": hex::encode(item.owner_idcom),
             "uri": item.uri,
             "content_commitment": hex::encode(item.content_commitment),
             "payload_mode": item.payload_mode,
@@ -3598,7 +3651,7 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         // serving it here would let anyone grind any user's passphrase offline.
         if payload.encryption == nft_runtime::ENCRYPTION_VADAR_SA2 {
             return Err(RpcError::InvalidParameter(
-                "VA-DAR SA2 envelopes are not served by ace_getNftPayload; use                  ace_getVadarSa2Payload with the DiscoveryID"
+                "VA-DAR SA2 envelopes are not served by ace_getNftPayload; use ace_getVadarSa2Payload with the DiscoveryID and owner-bound collection id"
                     .into(),
             )
             .into());
@@ -3616,12 +3669,27 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
     fn get_vadar_sa2_payload(
         &self,
         discovery_id_hex: String,
+        collection_id_hex: String,
     ) -> RpcResult<Option<serde_json::Value>> {
         let discovery_id = parse_hex32(&discovery_id_hex, "discovery_id")?;
-        let collection_id = nft_runtime::vadar_sa2_collection_id(&discovery_id);
+        let collection_id = parse_hex32(&collection_id_hex, "collection_id")?;
         let state = self.shared.state.read();
+        let shard = state.default_shard();
+        let Some(col) = nft_runtime::get_collection(shard, &collection_id) else {
+            return Err(RpcError::InvalidParameter(
+                "collection does not exist for this DiscoveryID".into(),
+            )
+            .into());
+        };
+        if nft_runtime::vadar_sa2_collection_id(&col.authority, &discovery_id) != collection_id {
+            return Err(RpcError::InvalidParameter(
+                "collection id is not the owner-bound VA-DAR SA2 collection for this DiscoveryID"
+                    .into(),
+            )
+            .into());
+        }
         let Some(payload) = nft_runtime::get_payload(
-            state.default_shard(),
+            shard,
             &collection_id,
             nft_runtime::VADAR_SA2_TOKEN_ID,
         ) else {
@@ -3641,11 +3709,18 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         })))
     }
 
-    fn get_nfts_by_owner(&self, owner_idcom_hex: String) -> RpcResult<serde_json::Value> {
+    fn get_nfts_by_owner(
+        &self,
+        owner_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value> {
         let owner = parse_id_com(&owner_idcom_hex)?.0;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
         let shard = state.default_shard();
-        let entries = nft_runtime::list_nfts_by_owner(shard, &owner);
+        let (entries, total, next_start) =
+            nft_runtime::list_nfts_by_owner_page(shard, &owner, start, limit);
         let items: Vec<serde_json::Value> = entries
             .into_iter()
             // Recovery blobs are not user-facing storage, and listing them
@@ -3665,6 +3740,8 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
         Ok(serde_json::json!({
             "owner_idcom": native_account_str(&owner, self.shared.chain_id),
             "count": items.len(),
+            "total": total,
+            "next_start": next_start,
             "items": items,
         }))
     }
@@ -3702,68 +3779,131 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             .map(|edge| graph_edge_json(&edge, self.shared.chain_id)))
     }
 
-    fn get_graph_edges_by_parent(&self, doc_id_hex: String) -> RpcResult<serde_json::Value> {
+    fn get_graph_edges_by_parent(
+        &self,
+        doc_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value> {
         let doc_id = parse_hex32(&doc_id_hex, "parent")?;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_edges_by_parent(state.default_shard(), &doc_id)
-                .iter()
-                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (edges, total, next_start) =
+            ace_n_vm::graph::list_edges_by_parent_page(state.default_shard(), &doc_id, start, limit);
+        let items: Vec<serde_json::Value> = edges
+            .iter()
+            .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
-    fn get_graph_edges_by_child(&self, doc_id_hex: String) -> RpcResult<serde_json::Value> {
+    fn get_graph_edges_by_child(
+        &self,
+        doc_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value> {
         let doc_id = parse_hex32(&doc_id_hex, "child")?;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_edges_by_child(state.default_shard(), &doc_id)
-                .iter()
-                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (edges, total, next_start) =
+            ace_n_vm::graph::list_edges_by_child_page(state.default_shard(), &doc_id, start, limit);
+        let items: Vec<serde_json::Value> = edges
+            .iter()
+            .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
     fn get_graph_edges_by_relation(
         &self,
         relation_id_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
     ) -> RpcResult<serde_json::Value> {
         let relation_id = parse_hex32(&relation_id_hex, "relation_id")?;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_edges_by_relation(state.default_shard(), &relation_id)
-                .iter()
-                .map(|edge| graph_edge_json(edge, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (edges, total, next_start) = ace_n_vm::graph::list_edges_by_relation_page(
+            state.default_shard(),
+            &relation_id,
+            start,
+            limit,
+        );
+        let items: Vec<serde_json::Value> = edges
+            .iter()
+            .map(|edge| graph_edge_json(edge, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
     fn get_graph_documents_by_issuer(
         &self,
         issuer_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
     ) -> RpcResult<serde_json::Value> {
         let issuer = parse_id_com(&issuer_idcom_hex)?.0;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_documents_by_issuer(state.default_shard(), &issuer)
-                .iter()
-                .map(|doc| graph_document_json(doc, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (docs, total, next_start) = ace_n_vm::graph::list_documents_by_issuer_page(
+            state.default_shard(),
+            &issuer,
+            start,
+            limit,
+        );
+        let items: Vec<serde_json::Value> = docs
+            .iter()
+            .map(|doc| graph_document_json(doc, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
     fn get_graph_documents_by_subject(
         &self,
         subject_idcom_hex: String,
+        start: Option<u64>,
+        limit: Option<u64>,
     ) -> RpcResult<serde_json::Value> {
         let subject = parse_id_com(&subject_idcom_hex)?.0;
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_documents_by_subject(state.default_shard(), &subject)
-                .iter()
-                .map(|doc| graph_document_json(doc, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (docs, total, next_start) = ace_n_vm::graph::list_documents_by_subject_page(
+            state.default_shard(),
+            &subject,
+            start,
+            limit,
+        );
+        let items: Vec<serde_json::Value> = docs
+            .iter()
+            .map(|doc| graph_document_json(doc, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
     fn get_graph_schema(&self, schema_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
@@ -3773,14 +3913,25 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             .map(|schema| graph_schema_json(&schema, self.shared.chain_id)))
     }
 
-    fn get_graph_schemas(&self) -> RpcResult<serde_json::Value> {
+    fn get_graph_schemas(
+        &self,
+        start: Option<u64>,
+        limit: Option<u64>,
+    ) -> RpcResult<serde_json::Value> {
+        let (start, limit) = parse_list_page(start, limit)?;
         let state = self.shared.state.read();
-        let items: Vec<serde_json::Value> =
-            ace_n_vm::graph::list_schemas(state.default_shard())
-                .iter()
-                .map(|schema| graph_schema_json(schema, self.shared.chain_id))
-                .collect();
-        Ok(serde_json::json!({ "count": items.len(), "items": items }))
+        let (schemas, total, next_start) =
+            ace_n_vm::graph::list_schemas_page(state.default_shard(), start, limit);
+        let items: Vec<serde_json::Value> = schemas
+            .iter()
+            .map(|schema| graph_schema_json(schema, self.shared.chain_id))
+            .collect();
+        Ok(serde_json::json!({
+            "count": items.len(),
+            "total": total,
+            "next_start": next_start,
+            "items": items,
+        }))
     }
 
     fn get_graph_exposure(&self, doc_id_hex: String) -> RpcResult<Option<serde_json::Value>> {
@@ -5755,7 +5906,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &symbol,
             &base_uri,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "collection_id_hex": hex::encode(collection_id),
             "standard": nft_runtime::STANDARD_UNIQUE721,
@@ -5785,7 +5939,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &commitment,
             &kind,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
         }))
     }
@@ -5827,11 +5984,13 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &kind,
             &envelope,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
             "payload_hex": hex::encode(payload),
             "encryption": "acegf-hybrid-kem-v3",
             "envelope_len": envelope.len(),
-            "storage_fee": nft_runtime::envelope_storage_fee(envelope.len()),
+            "storage_fee": storage_fee,
             "max_onchain_envelope_bytes": nft_runtime::MAX_ONCHAIN_ENVELOPE_BYTES,
         }))
     }
@@ -5866,11 +6025,13 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &kind,
             &envelope,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
             "payload_hex": hex::encode(payload),
             "encryption": "vadar-sa2",
             "envelope_len": envelope.len(),
-            "storage_fee": nft_runtime::envelope_storage_fee(envelope.len()),
+            "storage_fee": storage_fee,
             "max_onchain_envelope_bytes": nft_runtime::MAX_VADAR_SA2_ENVELOPE_BYTES,
         }))
     }
@@ -5901,9 +6062,22 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
     ) -> RpcResult<serde_json::Value> {
         let collection_id = parse_hex32(&collection_id_hex, "collection_id")?;
         let token_id = parse_u128_decimal(&token_id, "token_id")?;
-        let payload = ace_n_vm::svm::programs::build_nft_burn_payload(&collection_id, token_id);
+        let state = self.shared.state.read();
+        let cleared = nft_runtime::stored_envelope_len(
+            state.default_shard(),
+            &collection_id,
+            token_id,
+        );
+        let payload = ace_n_vm::svm::programs::build_nft_burn_payload(
+            &collection_id,
+            token_id,
+            cleared as u32,
+        );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
             "payload_hex": hex::encode(payload),
+            "storage_fee": storage_fee,
         }))
     }
 
@@ -5942,7 +6116,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &definition,
             &validator_id,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "schema_id_hex": hex::encode(schema_id),
         }))
@@ -6002,7 +6179,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &payload_hash,
             &payload_uri,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "doc_id_hex": hex::encode(doc_id),
             "schema_id_hex": hex::encode(schema_id),
@@ -6107,7 +6287,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &payload_hash,
             &salt,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "edge_id_hex": hex::encode(edge_id),
             "relation_id_hex": hex::encode(relation),
@@ -6154,7 +6337,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &currency,
             &salt,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "edge_id_hex": hex::encode(edge_id),
         }))
@@ -6200,7 +6386,10 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcServer for AceRpcImpl<B> {
             &currency,
             &salt,
         );
+        let storage_fee =
+            ace_n_vm::svm::programs::native_storage_surcharge_fee_for_payload(&payload);
         Ok(serde_json::json!({
+            "storage_fee": storage_fee,
             "payload_hex": hex::encode(payload),
             "edge_id_hex": hex::encode(edge_id),
         }))
@@ -6980,7 +7169,9 @@ impl<B: BlockStore + Send + Sync + 'static> AceRpcImpl<B> {
                 commitments_unique = output_commitments.insert(shield.output.commitment.0)
                     && !state.private_note_commitment_contains(&shield.output.commitment.0);
             }
-            PrivateNoteOp::Transfer(transfer) => {
+            PrivateNoteOp::Transfer(transfer)
+            | PrivateNoteOp::Settlement(transfer)
+            | PrivateNoteOp::Issue(transfer) => {
                 for input in &transfer.inputs {
                     if !ace_engine::private_note::is_recognized_note_anchor(
                         state.default_shard(),
@@ -7200,6 +7391,8 @@ fn private_note_op_name(op: &PrivateNoteOp) -> &'static str {
         PrivateNoteOp::Shield(_) => "shield",
         PrivateNoteOp::Transfer(_) => "transfer",
         PrivateNoteOp::Unshield(_) => "unshield",
+        PrivateNoteOp::Settlement(_) => "settlement",
+        PrivateNoteOp::Issue(_) => "issue",
     }
 }
 

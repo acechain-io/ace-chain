@@ -1075,15 +1075,37 @@ fn parse_vadar_signature(raw: &str) -> Result<TaggedSignature, RpcError> {
     }
 }
 
+/// The inline sealed artifact a discovery record may carry.
+///
+/// Refused outside `devnet` builds. A sealed artifact is a passphrase-sealed
+/// mnemonic, so a node that stores one holds material its operator can grind
+/// offline against every user who published — the same hazard that keeps
+/// on-chain SA2 mints out of production builds (`mint_unique_vadar_sa2`).
+/// `docs/PROD_BOUNDARY.md` states that the Portal keeps SA2 in local storage;
+/// the Portal honouring that is a client-side policy, and this is the node
+/// refusing to hold the material whatever a client sends. The two sit on
+/// opposite sides of the client/node trust boundary: a compromised or
+/// modified client would otherwise reinstate the leak on its own.
 fn parse_optional_artifact(raw: Option<&str>) -> Result<Option<Vec<u8>>, RpcError> {
     let Some(value) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    STANDARD
-        .decode(value)
-        .or_else(|_| URL_SAFE_NO_PAD.decode(value.trim_end_matches('=')))
-        .map(Some)
-        .map_err(|e| RpcError::InvalidParameter(format!("invalid sealed artifact: {e}")))
+    #[cfg(not(any(test, feature = "devnet")))]
+    {
+        let _ = value;
+        Err(RpcError::InvalidParameter(
+            "inline sealed artifacts are refused outside devnet builds; register a cid instead"
+                .into(),
+        ))
+    }
+    #[cfg(any(test, feature = "devnet"))]
+    {
+        STANDARD
+            .decode(value)
+            .or_else(|_| URL_SAFE_NO_PAD.decode(value.trim_end_matches('=')))
+            .map(Some)
+            .map_err(|e| RpcError::InvalidParameter(format!("invalid sealed artifact: {e}")))
+    }
 }
 
 fn discovery_record_to_rpc(
