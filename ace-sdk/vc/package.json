@@ -1,6 +1,6 @@
 {
   "name": "@acechain/ace-vc",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Verifiable credentials on ACE: the trusted-issuer application, the domain proof file, and server-side issuance.",
   "license": "Apache-2.0",
   "type": "module",
