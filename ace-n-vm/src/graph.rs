@@ -68,6 +68,12 @@ pub const MAX_DAG_DEPTH: u32 = 32;
 /// Unique documents visited while checking that a new edge stays a DAG.
 /// Fail closed: a walk that would exceed this bound is rejected.
 pub const MAX_DAG_WALK: usize = 256;
+/// Edges loaded across one lineage walk. `MAX_DAG_WALK` counts distinct
+/// documents, so on its own it bounds neither a node's fan-out nor the
+/// re-expansion that happens when a node is reached again at a greater depth:
+/// one instruction could load `MAX_DAG_WALK * MAX_DAG_DEPTH * MAX_INDEX_ENTRIES`
+/// edge records. This path has no gas, so the work must be bounded here.
+pub const MAX_DAG_EDGE_VISITS: usize = 4096;
 pub const MAX_DOC_TYPE_LEN: usize = 32;
 pub const MAX_LEGAL_ID_LEN: usize = 128;
 pub const MAX_DOC_NUMBER_LEN: usize = 128;
@@ -302,14 +308,18 @@ fn identity_key(
     if doc_number.is_empty() {
         return None;
     }
-    let entity = if legal_id.is_empty() {
-        issuer.as_slice()
-    } else {
-        legal_id.as_bytes()
-    };
+    // The issuer is always part of the key. Keying on `legal_id` alone let
+    // anyone squat a company's `(legal_id, doc_number, currency)` — no caller
+    // proves it owns a legal id — and made `get_document_by_identity` return
+    // the squatter's record for a lookup that named the real issuer.
     Some(hash_parts(
         b"ace-graph-identity:v1:",
-        &[entity, doc_number.as_bytes(), currency.as_bytes()],
+        &[
+            issuer,
+            legal_id.as_bytes(),
+            doc_number.as_bytes(),
+            currency.as_bytes(),
+        ],
     ))
 }
 
@@ -490,6 +500,32 @@ fn index_count(state: &StateTree, prefix: &[u8], key: &[u8]) -> u64 {
     u64::from_le_bytes(raw[0..8].try_into().unwrap_or_default())
 }
 
+/// Append to a lookup index that only serves RPC listing. The cap is advisory:
+/// past it the entry stops being indexed and the instruction still succeeds.
+///
+/// Failing here would be a permanent, chain-wide denial. `EDGE_REL` is keyed on
+/// a relation id that is the same 32 bytes for every pledge system-wide and the
+/// schema index is keyed on `b""`, so one account filling either bucket would
+/// stop all pledging, all crediting or all schema registration for everyone,
+/// forever — nothing ever removes an entry. `DOC_SUBJECT` is worse still:
+/// `subject` needs no consent, so spam would wedge a chosen address. The
+/// document and edge records stay authoritative; only the listing degrades.
+fn append_listing_index(
+    state: &mut StateTree,
+    count_prefix: &[u8],
+    item_prefix: &[u8],
+    key: &[u8],
+    value: [u8; 32],
+) -> Vec<StateChange> {
+    // `append_index` fails only when the index is full, and it checks that
+    // before touching state, so there is nothing to roll back here.
+    append_index(state, count_prefix, item_prefix, key, value).unwrap_or_default()
+}
+
+/// Append to an index the consensus rules read back: `EDGE_PARENT` drives cycle
+/// detection in [`evaluate_dag_edge`] and `EDGE_CHILD` the supersedes guard in
+/// [`has_active_relation`]. Dropping entries here would break those invariants,
+/// so this one stays authoritative and fails closed at the cap.
 fn append_index(
     state: &mut StateTree,
     count_prefix: &[u8],
@@ -514,6 +550,33 @@ fn append_index(
         storage_change(program, item_slot, old_item, value),
         storage_change(program, count_slot, old_count, new_count),
     ])
+}
+
+/// One page of an index: the ids in `start..start+limit`, the total entry
+/// count, and the next start (`None` once the page reaches the end).
+///
+/// Reads only the page's slots. The unpaged readers below load every id and
+/// then one record per id, so a single RPC call could walk `MAX_INDEX_ENTRIES`
+/// chunked blobs while holding the state read lock that block apply needs.
+fn read_index_page(
+    state: &StateTree,
+    count_prefix: &[u8],
+    item_prefix: &[u8],
+    key: &[u8],
+    start: u64,
+    limit: u64,
+) -> (Vec<[u8; 32]>, u64, Option<u64>) {
+    // The count comes from storage and bounds the loop, so clamp it.
+    let total = index_count(state, count_prefix, key).min(MAX_INDEX_ENTRIES);
+    if limit == 0 || start >= total {
+        return (Vec::new(), total, None);
+    }
+    let end = start.saturating_add(limit).min(total);
+    let program = graph_program_account_id();
+    let ids = (start..end)
+        .map(|index| state.get_storage(&program, &indexed_slot(item_prefix, key, index)))
+        .collect();
+    (ids, total, (end < total).then_some(end))
 }
 
 fn read_index(
@@ -598,10 +661,151 @@ pub fn get_document_by_identity(
     get_document(state, &id)
 }
 
+pub fn list_edges_by_parent_page(
+    state: &StateTree,
+    parent: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphEdge>, u64, Option<u64>) {
+    let (ids, total, next) = read_index_page(
+        state,
+        EDGE_PARENT_CNT,
+        EDGE_PARENT_ITEM,
+        parent,
+        start,
+        limit,
+    );
+    (
+        ids.into_iter()
+            .filter_map(|id| get_edge(state, &id))
+            .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
+            .collect(),
+        total,
+        next,
+    )
+}
+
+pub fn list_edges_by_child_page(
+    state: &StateTree,
+    child: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphEdge>, u64, Option<u64>) {
+    let (ids, total, next) =
+        read_index_page(state, EDGE_CHILD_CNT, EDGE_CHILD_ITEM, child, start, limit);
+    (
+        ids.into_iter()
+            .filter_map(|id| get_edge(state, &id))
+            .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
+            .collect(),
+        total,
+        next,
+    )
+}
+
+pub fn list_edges_by_relation_page(
+    state: &StateTree,
+    relation: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphEdge>, u64, Option<u64>) {
+    let (ids, total, next) =
+        read_index_page(state, EDGE_REL_CNT, EDGE_REL_ITEM, relation, start, limit);
+    (
+        ids.into_iter()
+            .filter_map(|id| get_edge(state, &id))
+            .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
+            .collect(),
+        total,
+        next,
+    )
+}
+
+pub fn list_documents_by_issuer_page(
+    state: &StateTree,
+    issuer: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphDocument>, u64, Option<u64>) {
+    let (ids, total, next) = read_index_page(
+        state,
+        DOC_ISSUER_CNT,
+        DOC_ISSUER_ITEM,
+        issuer,
+        start,
+        limit,
+    );
+    (
+        ids.into_iter()
+            .filter_map(|id| get_document(state, &id))
+            .collect(),
+        total,
+        next,
+    )
+}
+
+pub fn list_documents_by_subject_page(
+    state: &StateTree,
+    subject: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphDocument>, u64, Option<u64>) {
+    let (ids, total, next) = read_index_page(
+        state,
+        DOC_SUBJECT_CNT,
+        DOC_SUBJECT_ITEM,
+        subject,
+        start,
+        limit,
+    );
+    (
+        ids.into_iter()
+            .filter_map(|id| get_document(state, &id))
+            .collect(),
+        total,
+        next,
+    )
+}
+
+/// The built-in schemas occupy the first positions, then the registered ones.
+pub fn list_schemas_page(
+    state: &StateTree,
+    start: u64,
+    limit: u64,
+) -> (Vec<GraphSchema>, u64, Option<u64>) {
+    let builtins = builtin_schemas();
+    let builtin_len = builtins.len() as u64;
+    let registered = index_count(state, SCHEMA_CNT, b"").min(MAX_INDEX_ENTRIES);
+    let total = builtin_len.saturating_add(registered);
+    if limit == 0 || start >= total {
+        return (Vec::new(), total, None);
+    }
+    let end = start.saturating_add(limit).min(total);
+    let program = graph_program_account_id();
+    let mut out = Vec::new();
+    for position in start..end {
+        if let Some(builtin) = builtins.get(position as usize) {
+            out.push(builtin.clone());
+            continue;
+        }
+        let id = state.get_storage(
+            &program,
+            &indexed_slot(SCHEMA_ITEM, b"", position - builtin_len),
+        );
+        if let Some(schema) = get_schema(state, &id) {
+            out.push(schema);
+        }
+    }
+    (out, total, (end < total).then_some(end))
+}
+
+/// Active edges only. A revoked edge stays readable by id through
+/// [`get_edge`]; the listings describe live relationships.
 pub fn list_edges_by_parent(state: &StateTree, parent: &[u8; 32]) -> Vec<GraphEdge> {
     read_index(state, EDGE_PARENT_CNT, EDGE_PARENT_ITEM, parent)
         .into_iter()
         .filter_map(|id| get_edge(state, &id))
+        .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
         .collect()
 }
 
@@ -609,6 +813,7 @@ pub fn list_edges_by_child(state: &StateTree, child: &[u8; 32]) -> Vec<GraphEdge
     read_index(state, EDGE_CHILD_CNT, EDGE_CHILD_ITEM, child)
         .into_iter()
         .filter_map(|id| get_edge(state, &id))
+        .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
         .collect()
 }
 
@@ -616,6 +821,7 @@ pub fn list_edges_by_relation(state: &StateTree, relation: &[u8; 32]) -> Vec<Gra
     read_index(state, EDGE_REL_CNT, EDGE_REL_ITEM, relation)
         .into_iter()
         .filter_map(|id| get_edge(state, &id))
+        .filter(|edge| edge.status == EDGE_STATUS_ACTIVE)
         .collect()
 }
 
@@ -634,13 +840,22 @@ pub fn list_documents_by_subject(state: &StateTree, subject: &[u8; 32]) -> Vec<G
 }
 
 pub fn get_exposure(state: &StateTree, doc_id: &[u8; 32]) -> Option<GraphExposure> {
-    get_document(state, doc_id)?;
+    let document = get_document(state, doc_id)?;
     let raw = state.get_storage(
         &graph_program_account_id(),
         &prefixed_slot(EXPOSURE_PREFIX, doc_id),
     );
+    // A closed document has no capacity left. The stored record is only
+    // rewritten by the pledge and credit instructions, so settling, voiding or
+    // superseding a document would otherwise keep reporting its last base and
+    // show a lender phantom room to lend against.
+    let financing_base = if finance_closed(document.status) {
+        0
+    } else {
+        u128::from_le_bytes(raw[0..16].try_into().ok()?)
+    };
     Some(GraphExposure {
-        financing_base: u128::from_le_bytes(raw[0..16].try_into().ok()?),
+        financing_base,
         financed_amount: u128::from_le_bytes(raw[16..32].try_into().ok()?),
     })
 }
@@ -711,9 +926,17 @@ fn normalize_currency(value: &str) -> Result<String, String> {
     Ok(value)
 }
 
+/// Pack a currency for the wire. The payload builders are infallible by
+/// signature and fall back to the caller's raw string when normalization
+/// fails, so anything `normalize_currency` rejects packs as all zeros: the
+/// on-chain decoder then rejects it in turn. Slicing the raw string instead
+/// panicked on any currency longer than eight bytes, which the public
+/// `ace_buildGraph*` RPC methods passed straight through.
 fn pack_currency(currency: &str) -> [u8; 8] {
     let mut packed = [0u8; 8];
-    packed[..currency.len()].copy_from_slice(currency.as_bytes());
+    if let Ok(normalized) = normalize_currency(currency) {
+        packed[..normalized.len()].copy_from_slice(normalized.as_bytes());
+    }
     packed
 }
 
@@ -838,6 +1061,7 @@ fn evaluate_dag_edge(
     let mut assigned: HashMap<[u8; 32], u32> = HashMap::new();
     let mut queue: VecDeque<([u8; 32], u32)> = VecDeque::from([(*child, start_depth)]);
     let mut visited: HashSet<[u8; 32]> = HashSet::new();
+    let mut edge_visits: usize = 0;
 
     while let Some((node, depth)) = queue.pop_front() {
         if node == *parent {
@@ -858,6 +1082,10 @@ fn evaluate_dag_edge(
         assigned.insert(node, depth);
 
         for edge in list_edges_by_parent(state, &node) {
+            edge_visits += 1;
+            if edge_visits > MAX_DAG_EDGE_VISITS {
+                return Err("lineage walk exceeds bound".into());
+            }
             if edge.status != EDGE_STATUS_ACTIVE || edge.parent == edge.child {
                 continue;
             }
@@ -944,7 +1172,7 @@ fn register_schema(
         &schema,
         MAX_SCHEMA_BYTES,
     )?;
-    changes.extend(append_index(state, SCHEMA_CNT, SCHEMA_ITEM, b"", id)?);
+    changes.extend(append_listing_index(state, SCHEMA_CNT, SCHEMA_ITEM, b"", id));
     Ok(changes)
 }
 
@@ -1032,21 +1260,21 @@ fn create_document(
     };
 
     let mut changes = save_document(state, &document)?;
-    changes.extend(append_index(
+    changes.extend(append_listing_index(
         state,
         DOC_ISSUER_CNT,
         DOC_ISSUER_ITEM,
         caller.as_bytes(),
         id,
-    )?);
+    ));
     if subject != ZERO32 {
-        changes.extend(append_index(
+        changes.extend(append_listing_index(
             state,
             DOC_SUBJECT_CNT,
             DOC_SUBJECT_ITEM,
             &subject,
             id,
-        )?);
+        ));
     }
     if let Some(identity) = identity {
         let program = graph_program_account_id();
@@ -1079,8 +1307,11 @@ fn update_document_status(
         DOC_STATUS_ACCEPTED => {
             caller.as_bytes() == &document.subject && document.status == DOC_STATUS_ISSUED
         }
+        // The issuer alone, and SETTLED is terminal: the subject is the buyer,
+        // who could otherwise declare an unpaid invoice settled with no proof
+        // of payment and permanently strip the seller of its financing.
         DOC_STATUS_SETTLED => {
-            (caller.as_bytes() == &document.issuer || caller.as_bytes() == &document.subject)
+            caller.as_bytes() == &document.issuer
                 && document.financed_amount == 0
                 && !finance_closed(document.status)
         }
@@ -1130,13 +1361,16 @@ fn create_edge(
         get_document(state, &parent).ok_or_else(|| "unknown parent document".to_string())?;
     let child_doc =
         get_document(state, &child).ok_or_else(|| "unknown child document".to_string())?;
-    if !party(&parent_doc, caller) && !party(&child_doc, caller) {
-        return Err("caller is not a party to either document".into());
-    }
-    if is_version_claim(&namespace, &name)
-        && (parent_doc.issuer != child_doc.issuer || caller.as_bytes() != &parent_doc.issuer)
-    {
-        return Err("supersedes/corrects requires the same issuer on both documents".into());
+    // The issuer of both endpoints, because an edge grows the parent's and the
+    // child's edge index alike and those indexes fail closed at
+    // `MAX_INDEX_ENTRIES`. Being a party to one endpoint, or even to both, is
+    // not enough: a counterparty named as `subject` could still fill the other
+    // side's index with 4096 edges and leave that document unpledgeable,
+    // uncreditable and unsupersedable for good. An issuer has no such reason to
+    // wedge its own documents. This also subsumes the same-issuer rule that
+    // supersedes and corrects need, so they carry no separate check.
+    if caller.as_bytes() != &parent_doc.issuer || caller.as_bytes() != &child_doc.issuer {
+        return Err("caller is not the issuer of both documents".into());
     }
     let supersede = is_supersedes(&namespace, &name);
     if supersede {
@@ -1150,7 +1384,6 @@ fn create_edge(
             return Err("document already supersedes another".into());
         }
     }
-    let depth_updates = evaluate_dag_edge(state, &parent, &child)?;
     let currency = unpack_currency(&currency_raw)?;
     if amount != 0 {
         return Err("CreateEdge cannot carry an amount; use Pledge or ApplyCredit".into());
@@ -1164,6 +1397,9 @@ fn create_edge(
     if get_edge(state, &id).is_some() {
         return Err("edge already exists".into());
     }
+    // Last, because it is the only expensive check: a rejected instruction
+    // still pays the flat fee and still occupies a block.
+    let depth_updates = evaluate_dag_edge(state, &parent, &child)?;
     let edge = GraphEdge {
         version: GRAPH_VERSION,
         edge_id: id,
@@ -1199,13 +1435,13 @@ fn create_edge(
         &child,
         id,
     )?);
-    changes.extend(append_index(
+    changes.extend(append_listing_index(
         state,
         EDGE_REL_CNT,
         EDGE_REL_ITEM,
         &relation,
         id,
-    )?);
+    ));
     changes.extend(apply_depth_updates(state, &depth_updates)?);
     if supersede {
         let mut old = get_document(state, &child).ok_or_else(|| "unknown child document".to_string())?;
@@ -1267,6 +1503,13 @@ fn pledge(
         .ok_or_else(|| "unknown financing document".to_string())?;
     if caller.as_bytes() != &document.issuer {
         return Err("only the document issuer may pledge it".into());
+    }
+    // A pledge is a claim against a financing document, so it needs that
+    // document's consent. Without this anyone could hang junk pledges off a
+    // stranger's facility: the facility's child index fills up (and only a
+    // party to it may release), leaving real borrowers unable to use it.
+    if !party(&financing_doc, caller) {
+        return Err("caller is not a party to the financing document".into());
     }
     if document.doc_number.is_empty() {
         return Err("a pledge requires a non-empty document number".into());
@@ -1342,13 +1585,13 @@ fn pledge(
         &financing_doc_id,
         id,
     )?);
-    changes.extend(append_index(
+    changes.extend(append_listing_index(
         state,
         EDGE_REL_CNT,
         EDGE_REL_ITEM,
         &relation,
         id,
-    )?);
+    ));
     changes.extend(apply_depth_updates(state, &depth_updates)?);
     document.financed_amount = financed;
     if document.status == DOC_STATUS_ACCEPTED {
@@ -1377,8 +1620,12 @@ fn release_pledge(
         get_document(state, &doc_id).ok_or_else(|| "unknown document".to_string())?;
     let financing_doc = get_document(state, &edge.child)
         .ok_or_else(|| "unknown financing document".to_string())?;
-    if !party(&financing_doc, caller) {
-        return Err("only a party to the financing document may release this pledge".into());
+    // The financing document's issuer is the lender; its subject is the
+    // borrower, who also issued and pledged the receivable. Accepting any
+    // party let the borrower release the lender's own collateral unilaterally
+    // and pledge the same receivable again elsewhere.
+    if caller.as_bytes() != &financing_doc.issuer {
+        return Err("only the financing document issuer may release this pledge".into());
     }
     if document.financed_amount < edge.amount {
         return Err("document outstanding amount is below the pledge amount".into());
@@ -1435,6 +1682,12 @@ fn apply_credit(
     }
     if finance_closed(credit.status) {
         return Err("a closed credit note cannot be applied".into());
+    }
+    // `finance_closed` does not cover FINANCED, so without this a note that is
+    // itself collateral for a cash advance could also be spent against an
+    // invoice — the same face amount backing two financings.
+    if credit.financed_amount > 0 {
+        return Err("a pledged credit note cannot be applied".into());
     }
     let currency = unpack_currency(&currency_raw)?;
     if currency != invoice.currency || currency != credit.currency {
@@ -1509,13 +1762,13 @@ fn apply_credit(
         &credit_id,
         id,
     )?);
-    changes.extend(append_index(
+    changes.extend(append_listing_index(
         state,
         EDGE_REL_CNT,
         EDGE_REL_ITEM,
         &relation,
         id,
-    )?);
+    ));
     changes.extend(apply_depth_updates(state, &depth_updates)?);
     let mut credit =
         get_document(state, &credit_id).ok_or_else(|| "unknown credit note".to_string())?;
@@ -2522,7 +2775,7 @@ mod tests {
         let err = GraphProgram
             .execute(&mut state, &bob, &[], &payload[34..])
             .unwrap_err();
-        assert!(err.contains("same issuer"), "{err}");
+        assert!(err.contains("issuer of both"), "{err}");
         let alice_new = create_doc(&mut state, &alice, "INV-3", 1_000, 0);
         let (_, ok) = build_create_edge_payload(
             &alice_new,
@@ -2599,7 +2852,19 @@ mod tests {
         let issuer = caller(0x11);
         let financier = caller(0x33);
         let invoice = create_doc(&mut state, &issuer, "INV-1", 1_000, 800);
-        let facility = create_doc(&mut state, &financier, "FAC-1", 800, 0);
+        // The lender issues the facility and names the borrower as its
+        // subject; that is what lets the borrower pledge against it.
+        let facility = create_doc_for(
+            &mut state,
+            &financier,
+            issuer.0,
+            "FAC-1",
+            800,
+            0,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .unwrap();
         let (edge, pledge) =
             build_pledge_payload(&invoice, &facility, 100, "USD", &[0xA1; 32]);
         GraphProgram
@@ -2812,5 +3077,427 @@ mod tests {
         let extra = create_doc(&mut state, &issuer, "UP", 1_000, 0);
         let err = add_related(&mut state, &issuer, extra, hub, 0xff).unwrap_err();
         assert!(err.contains("lineage walk"), "{err}");
+    }
+
+    /// Fill a listing index directly. Writing the counter is far cheaper than
+    /// issuing `MAX_INDEX_ENTRIES` instructions and exercises the same guard.
+    fn fill_listing_index(state: &mut StateTree, count_prefix: &[u8], key: &[u8]) {
+        let mut full = ZERO32;
+        full[0..8].copy_from_slice(&MAX_INDEX_ENTRIES.to_le_bytes());
+        state.set_storage(
+            &graph_program_account_id(),
+            prefixed_slot(count_prefix, key),
+            full,
+        );
+    }
+
+    #[test]
+    fn a_full_pledge_relation_index_still_lets_everyone_pledge() {
+        // The pledge relation index is keyed on one compile-time relation id,
+        // so failing closed there stopped every pledge on the chain for good.
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let financier = caller(0x33);
+        let invoice = create_doc(&mut state, &issuer, "INV-1", 1_000, 800);
+        let facility = create_doc_for(
+            &mut state,
+            &financier,
+            issuer.0,
+            "FAC-1",
+            800,
+            0,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .unwrap();
+        let relation = relation_id(
+            REL_FINANCE_PLEDGE.0,
+            REL_FINANCE_PLEDGE.1,
+            REL_FINANCE_PLEDGE.2,
+        );
+        fill_listing_index(&mut state, EDGE_REL_CNT, &relation);
+
+        let (_, pledge) = build_pledge_payload(&invoice, &facility, 100, "USD", &[0xA1; 32]);
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &pledge[34..])
+            .expect("a full listing index must not block a pledge");
+        assert_eq!(
+            get_exposure(&state, &invoice).unwrap().financed_amount,
+            100
+        );
+    }
+
+    #[test]
+    fn a_full_schema_index_still_lets_anyone_register_a_schema() {
+        // The schema index is keyed on `b""`, one bucket for the whole chain.
+        let mut state = StateTree::new();
+        let owner = caller(0x11);
+        fill_listing_index(&mut state, SCHEMA_CNT, b"");
+        let (_, payload) = build_register_schema_payload(
+            "acme",
+            "purchase-order",
+            1,
+            r#"{"schema":"acme.purchase-order"}"#,
+            &ZERO32,
+        );
+        GraphProgram
+            .execute(&mut state, &owner, &[], &payload[34..])
+            .expect("a full listing index must not block schema registration");
+    }
+
+    #[test]
+    fn a_full_subject_index_still_lets_an_issuer_address_that_subject() {
+        // `subject` needs no consent, so failing closed here let 4096 junk
+        // documents wedge a chosen address permanently.
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let victim = [0x22; 32];
+        fill_listing_index(&mut state, DOC_SUBJECT_CNT, &victim);
+        create_doc_for(
+            &mut state,
+            &issuer,
+            victim,
+            "INV-1",
+            1_000,
+            0,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .expect("a full listing index must not block addressing a subject");
+    }
+
+    #[test]
+    fn two_issuers_may_use_the_same_legal_id_and_document_number() {
+        // The identity key dropped the issuer whenever `legal_id` was set, so
+        // a squatter could take a company's number and own the lookup.
+        let mut state = StateTree::new();
+        let squatter = caller(0x99);
+        let victim = caller(0x11);
+        let squatted = create_doc(&mut state, &squatter, "INV-1", 1_000, 0);
+        let genuine = create_doc(&mut state, &victim, "INV-1", 2_000, 0);
+        assert_ne!(squatted, genuine);
+
+        let found = get_document_by_identity(&state, victim.as_bytes(), "VAT-123", "INV-1", "USD")
+            .expect("the victim's own document resolves");
+        assert_eq!(found.doc_id, genuine);
+        assert_eq!(found.issuer, victim.0);
+    }
+
+    #[test]
+    fn a_pledged_credit_note_cannot_be_applied() {
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let financier = caller(0x33);
+        let invoice = create_doc(&mut state, &issuer, "INV-1", 1_000, 1_000);
+        let note = create_doc(&mut state, &issuer, "CN-1", 400, 400);
+        let facility = create_doc_for(
+            &mut state,
+            &financier,
+            issuer.0,
+            "FAC-1",
+            400,
+            0,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .unwrap();
+        let (_, pledge) = build_pledge_payload(&note, &facility, 400, "USD", &[0xA1; 32]);
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &pledge[34..])
+            .unwrap();
+
+        let (_, credit) = build_apply_credit_payload(&invoice, &note, 400, "USD", &[0xB1; 32]);
+        let err = GraphProgram
+            .execute(&mut state, &issuer, &[], &credit[34..])
+            .unwrap_err();
+        assert!(err.contains("pledged credit note"), "{err}");
+        assert_eq!(
+            get_document(&state, &invoice).unwrap().financing_base,
+            1_000
+        );
+    }
+
+    #[test]
+    fn the_borrower_cannot_release_the_lender_pledge() {
+        let mut state = StateTree::new();
+        let borrower = caller(0x11);
+        let lender = caller(0x33);
+        let invoice = create_doc(&mut state, &borrower, "INV-1", 1_000, 800);
+        let facility = create_doc_for(
+            &mut state,
+            &lender,
+            borrower.0,
+            "FAC-1",
+            800,
+            0,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .unwrap();
+        let (edge, pledge) = build_pledge_payload(&invoice, &facility, 800, "USD", &[0xA1; 32]);
+        GraphProgram
+            .execute(&mut state, &borrower, &[], &pledge[34..])
+            .unwrap();
+
+        // The borrower is the facility's subject. Releasing here would free the
+        // lender's collateral and let the same receivable be pledged again.
+        let release = build_release_pledge_payload(&invoice, &edge);
+        let err = GraphProgram
+            .execute(&mut state, &borrower, &[], &release[34..])
+            .unwrap_err();
+        assert!(err.contains("financing document issuer"), "{err}");
+        assert_eq!(
+            get_exposure(&state, &invoice).unwrap().financed_amount,
+            800
+        );
+    }
+
+    #[test]
+    fn a_stranger_cannot_hang_an_edge_off_someone_elses_document() {
+        let mut state = StateTree::new();
+        let victim = caller(0x11);
+        let attacker = caller(0x99);
+        let invoice = create_doc(&mut state, &victim, "INV-1", 1_000, 800);
+        let junk = create_doc(&mut state, &attacker, "JUNK-1", 1, 0);
+        let err = add_related(&mut state, &attacker, invoice, junk, 0x7a).unwrap_err();
+        assert!(err.contains("issuer of both"), "{err}");
+    }
+
+    #[test]
+    fn cannot_pledge_into_a_facility_you_are_not_party_to() {
+        let mut state = StateTree::new();
+        let attacker = caller(0x99);
+        let lender = caller(0x33);
+        let junk = create_doc(&mut state, &attacker, "JUNK-1", 1_000, 1_000);
+        let facility = create_doc(&mut state, &lender, "FAC-1", 1_000, 0);
+        let (_, pledge) = build_pledge_payload(&junk, &facility, 1_000, "USD", &[0xA1; 32]);
+        let err = GraphProgram
+            .execute(&mut state, &attacker, &[], &pledge[34..])
+            .unwrap_err();
+        assert!(err.contains("party to the financing document"), "{err}");
+    }
+
+    #[test]
+    fn the_subject_cannot_settle_the_issuers_invoice() {
+        let mut state = StateTree::new();
+        let seller = caller(0x11);
+        let buyer = caller(0x22);
+        let invoice = create_doc_for(
+            &mut state,
+            &seller,
+            buyer.0,
+            "INV-1",
+            1_000,
+            800,
+            1_700_000_000,
+            1_700_086_400,
+        )
+        .unwrap();
+        let payload = build_update_document_status_payload(&invoice, DOC_STATUS_SETTLED, &ZERO32);
+        let err = GraphProgram
+            .execute(&mut state, &buyer, &[], &payload[34..])
+            .unwrap_err();
+        assert!(err.contains("not allowed"), "{err}");
+        assert_eq!(
+            get_document(&state, &invoice).unwrap().status,
+            DOC_STATUS_ISSUED
+        );
+    }
+
+    #[test]
+    fn a_closed_document_reports_no_financing_capacity() {
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let invoice = create_doc(&mut state, &issuer, "INV-1", 1_000, 800);
+        assert_eq!(get_exposure(&state, &invoice).unwrap().financing_base, 800);
+        let payload = build_update_document_status_payload(&invoice, DOC_STATUS_VOIDED, &ZERO32);
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &payload[34..])
+            .unwrap();
+        // Voiding never rewrote the exposure record, so a lender reading it
+        // saw room to lend against a dead document.
+        assert_eq!(get_exposure(&state, &invoice).unwrap().financing_base, 0);
+    }
+
+    #[test]
+    fn an_over_long_currency_packs_as_zeros_instead_of_panicking() {
+        // The public `ace_buildGraph*` RPC methods pass the client's currency
+        // straight through; slicing it into eight bytes used to panic. Zeros
+        // are what the on-chain decoder rejects, so this fails closed.
+        assert_eq!(pack_currency("TOOLONGCURRENCY"), [0u8; 8]);
+        assert_eq!(pack_currency("not a currency"), [0u8; 8]);
+        assert_eq!(&pack_currency("usd")[..3], b"USD");
+        assert_eq!(unpack_currency(&pack_currency("TOOLONGCURRENCY")).is_err(), true);
+        // The builders are infallible by signature; they must not panic.
+        build_pledge_payload(&[1; 32], &[2; 32], 1, "TOOLONGCURRENCY", &ZERO32);
+        build_create_edge_payload(
+            &[1; 32],
+            &[2; 32],
+            &[3; 32],
+            "acme",
+            "related",
+            1,
+            &[4; 32],
+            1,
+            &[5; 32],
+            0,
+            "TOOLONGCURRENCY",
+            &ZERO32,
+            &ZERO32,
+        );
+    }
+
+    #[test]
+    fn the_lineage_walk_bounds_total_edges_loaded() {
+        // `MAX_DAG_WALK` counts distinct documents, so the walk could still
+        // drag far more edge records than that into one instruction: a parent
+        // index holds up to `MAX_INDEX_ENTRIES` edges and every node on the
+        // path contributes its own. Spread the load over two nodes so neither
+        // alone reaches the budget.
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let hub = create_doc(&mut state, &issuer, "HUB", 1_000, 0);
+        let leaf = create_doc(&mut state, &issuer, "LEAF", 1_000, 0);
+        let tail = create_doc(&mut state, &issuer, "TAIL", 1_000, 0);
+        let per_node = MAX_DAG_EDGE_VISITS / 2 + 1;
+        let relation = relation_id(
+            REL_GENERIC_RELATED.0,
+            REL_GENERIC_RELATED.1,
+            REL_GENERIC_RELATED.2,
+        );
+        let edge_schema = builtin_schema_by_name("ace", "edge", 1).unwrap();
+        // Write the edges and their parent index entries straight to state:
+        // the point is the walk's cost, not the instructions that built them.
+        for (parent, child, tag) in [(hub, leaf, 0u8), (leaf, tail, 1u8)] {
+            for i in 0..per_node {
+                let mut salt = ZERO32;
+                salt[0] = tag;
+                salt[1..9].copy_from_slice(&(i as u64).to_le_bytes());
+                let id = edge_id(&parent, &child, &relation, &salt);
+                let edge = GraphEdge {
+                    version: GRAPH_VERSION,
+                    edge_id: id,
+                    parent,
+                    child,
+                    relation_id: relation,
+                    relation_namespace: REL_GENERIC_RELATED.0.to_string(),
+                    relation_name: REL_GENERIC_RELATED.1.to_string(),
+                    relation_version: REL_GENERIC_RELATED.2,
+                    schema_id: edge_schema.schema_id,
+                    schema_version: edge_schema.schema_version,
+                    schema_hash: edge_schema.schema_hash,
+                    amount: 0,
+                    currency: "USD".to_string(),
+                    status: EDGE_STATUS_ACTIVE,
+                    creator: issuer.0,
+                    payload_hash: ZERO32,
+                    salt,
+                    created_at: 0,
+                };
+                save_edge(&mut state, &edge).unwrap();
+                append_index(&mut state, EDGE_PARENT_CNT, EDGE_PARENT_ITEM, &parent, id).unwrap();
+            }
+        }
+        let upstream = create_doc(&mut state, &issuer, "UP", 1_000, 0);
+        let err = add_related(&mut state, &issuer, upstream, hub, 0xfe).unwrap_err();
+        assert!(err.contains("lineage walk"), "{err}");
+    }
+
+    /// The storage surcharge is charged before execution from the instruction
+    /// bytes, but what lands in state is the serialized record: `serde_json`
+    /// renders each `[u8; 32]` as a decimal array of up to 128 characters, so
+    /// the stored form is far larger than the wire form and the gap is mostly
+    /// fixed. Pin that the charge covers the record at both ends of the range.
+    #[test]
+    fn the_storage_surcharge_covers_what_a_graph_write_stores() {
+        use crate::svm::programs::native_storage_surcharge_bytes_for_payload as charged;
+
+        let mut state = StateTree::new();
+        let issuer = caller(0x11);
+        let schema = schema();
+
+        let small = build_create_document_payload(
+            &schema.schema_id,
+            1,
+            &schema.schema_hash,
+            issuer.as_bytes(),
+            &ZERO32,
+            "invoice",
+            "VAT-1",
+            "INV-1",
+            "USD",
+            1,
+            0,
+            1_700_000_000,
+            0,
+            &ZERO32,
+            "",
+        );
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &small.1[34..])
+            .unwrap();
+        let stored = serde_json::to_vec(&get_document(&state, &small.0).unwrap())
+            .unwrap()
+            .len() as u64;
+        let small_gap = (stored as i64) - (charged(&small.1) as i64);
+
+        let large = build_create_document_payload(
+            &schema.schema_id,
+            1,
+            &schema.schema_hash,
+            issuer.as_bytes(),
+            &[0xff; 32],
+            &"d".repeat(MAX_DOC_TYPE_LEN),
+            &"l".repeat(MAX_LEGAL_ID_LEN),
+            &"n".repeat(MAX_DOC_NUMBER_LEN),
+            "USD",
+            u128::MAX,
+            u128::MAX,
+            u64::MAX,
+            0,
+            &[0xff; 32],
+            &"u".repeat(MAX_PAYLOAD_URI_LEN),
+        );
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &large.1[34..])
+            .unwrap();
+        let stored = serde_json::to_vec(&get_document(&state, &large.0).unwrap())
+            .unwrap()
+            .len() as u64;
+        let large_gap = (stored as i64) - (charged(&large.1) as i64);
+
+        let child = create_doc(&mut state, &issuer, "CHILD-1", 1, 0);
+        let relation = relation_id(
+            REL_GENERIC_RELATED.0,
+            REL_GENERIC_RELATED.1,
+            REL_GENERIC_RELATED.2,
+        );
+        let edge_schema = builtin_schema_by_name("ace", "edge", 1).unwrap();
+        let edge = build_create_edge_payload(
+            &large.0,
+            &child,
+            &relation,
+            REL_GENERIC_RELATED.0,
+            REL_GENERIC_RELATED.1,
+            REL_GENERIC_RELATED.2,
+            &edge_schema.schema_id,
+            1,
+            &edge_schema.schema_hash,
+            0,
+            "USD",
+            &[0xff; 32],
+            &[0xff; 32],
+        );
+        GraphProgram
+            .execute(&mut state, &issuer, &[], &edge.1[34..])
+            .unwrap();
+        let stored = serde_json::to_vec(&get_edge(&state, &edge.0).unwrap())
+            .unwrap()
+            .len() as u64;
+        let edge_gap = (stored as i64) - (charged(&edge.1) as i64);
+        assert!(
+            small_gap <= 0 && large_gap <= 0 && edge_gap <= 0,
+            "undercharged by (small {small_gap}, large {large_gap}, edge {edge_gap}) bytes"
+        );
     }
 }
