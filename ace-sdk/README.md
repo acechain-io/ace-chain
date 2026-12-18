@@ -45,10 +45,14 @@ directory: an application vendors the build it uses. The SDK's own tests use `ve
 | `deposit-solana-phantom.ts` | Browser | Build and send the `ace_sol_vault` deposit with Phantom; detect a release from the vault in a transaction. |
 | `deposit-aptos-petra.ts` | Browser | Build and submit the `ace_aptos_vault` deposit with Petra. |
 | `vc-node-issue.ts` | Node (server) | Check the institution's issuer registration, then issue a credential to a holder's contact card and deliver it to their wallet. |
+| `graph-commercial-paper.ts` | Node | Run a commercial-paper lifecycle with the graph SDK: invoice acceptance, a shipment edge, a financing facility, pledge, credit note, release and settlement, reading every step back from the RPC. |
 
 ```bash
 ACEGF_ENV_FILE=./.acegf.env RPC_URL=https://testnet.acechain.io/rpc CHAIN_ID=122766 \
 TOKEN=0x… SPENDER=0x… AMOUNT=1000000 npx tsx examples/account-node-send.ts
+
+ACEGF_ENV_FILE=./.acegf.env RPC_URL=https://testnet.acechain.io/rpc CHAIN_ID=122766 \
+ACE_GF_WASM_DIR=../vendor/acegf-wallet/pkg npx tsx examples/graph-commercial-paper.ts
 ```
 
 ## Tests
