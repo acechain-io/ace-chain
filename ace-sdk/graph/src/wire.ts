@@ -153,29 +153,59 @@ export function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+/**
+ * Parse an unsigned integer argument. `BigInt("")` is `0n`, so an empty form
+ * field used to encode as a zero amount and the chain accepted the resulting
+ * zero-face invoice; `BigInt` also accepts `null` and `[]` as zero for callers
+ * without TypeScript. A `number` above `Number.MAX_SAFE_INTEGER` has already
+ * lost precision before it reaches us, so reject it rather than sign it.
+ */
+function toUnsigned(value: bigint | number | string, field: string): bigint {
+  if (typeof value === "string") {
+    if (!/^[0-9]+$/.test(value.trim())) {
+      throw new Error(`${field} must be a decimal integer`);
+    }
+    return BigInt(value.trim());
+  }
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new Error(`${field} must be a safe integer; pass a bigint or string instead`);
+  }
+  if (typeof value !== "bigint" && typeof value !== "number") {
+    throw new Error(`${field} must be a bigint, number or decimal string`);
+  }
+  const parsed = BigInt(value);
+  if (parsed < 0n) throw new Error(`${field} cannot be negative`);
+  return parsed;
+}
+
+/** `DataView` setters take the value modulo the field width; these must not. */
+function checkedWidth(value: bigint, bits: number, field: string): bigint {
+  if (value >= 1n << BigInt(bits)) {
+    throw new Error(`${field} exceeds ${bits} bits`);
+  }
+  return value;
+}
+
 export function u16(value: number): Uint8Array {
   const out = new Uint8Array(2);
-  new DataView(out.buffer).setUint16(0, value, true);
+  new DataView(out.buffer).setUint16(0, Number(checkedWidth(toUnsigned(value, "u16"), 16, "u16")), true);
   return out;
 }
 
 export function u32(value: number): Uint8Array {
   const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, value, true);
+  new DataView(out.buffer).setUint32(0, Number(checkedWidth(toUnsigned(value, "u32"), 32, "u32")), true);
   return out;
 }
 
 export function u64(value: bigint | number): Uint8Array {
   const out = new Uint8Array(8);
-  new DataView(out.buffer).setBigUint64(0, BigInt(value), true);
+  new DataView(out.buffer).setBigUint64(0, checkedWidth(toUnsigned(value, "u64"), 64, "u64"), true);
   return out;
 }
 
 export function u128(value: bigint | number | string): Uint8Array {
-  let remaining = BigInt(value);
-  if (remaining < 0n) {
-    throw new Error("u128 cannot be negative");
-  }
+  let remaining = toUnsigned(value, "u128");
   const out = new Uint8Array(16);
   for (let i = 0; i < 16; i += 1) {
     out[i] = Number(remaining & 0xffn);
@@ -187,13 +217,30 @@ export function u128(value: bigint | number | string): Uint8Array {
   return out;
 }
 
+/**
+ * A 32-byte field. The builders took any `Uint8Array`, so a 20-byte EVM
+ * address passed as `subject` shifted every later field: the payload was
+ * signed, paid for, and then rejected on chain for trailing bytes.
+ */
+function b32(value: Uint8Array, field: string): Uint8Array {
+  if (value.length !== 32) {
+    throw new Error(`${field} must be 32 bytes, got ${value.length}`);
+  }
+  return value;
+}
+
 export function str16(value: string): Uint8Array {
   const bytes = utf8(value);
+  // The length prefix is two bytes in both languages, so an over-long string
+  // wraps on either side and the chain rejects the payload for trailing bytes
+  // after the fee is already spent. Fail here instead.
+  if (bytes.length > 0xffff) throw new Error("string exceeds 65535 bytes");
   return concat(u16(bytes.length), bytes);
 }
 
 export function str32(value: string): Uint8Array {
   const bytes = utf8(value);
+  if (bytes.length > 0xffffffff) throw new Error("string exceeds 4294967295 bytes");
   return concat(u32(bytes.length), bytes);
 }
 
@@ -227,9 +274,30 @@ export function relationId(
   ]);
 }
 
+/**
+ * Trim the character set Rust's `str::trim` uses (Unicode `White_Space`).
+ * JavaScript's `trim` is not the same set: it strips U+FEFF, which Rust keeps,
+ * and keeps U+0085, which Rust strips. Either difference changes the bytes the
+ * chain hashes into `document_id`, so a payload built here would be rejected
+ * after paying its fee, or stored under a `legal_id` the caller never gave.
+ */
+const RUST_WHITESPACE =
+  "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const RUST_TRIM = new RegExp(`^[${RUST_WHITESPACE}]+|[${RUST_WHITESPACE}]+$`, "gu");
+
+export function trimLikeRust(value: string): string {
+  return value.replace(RUST_TRIM, "");
+}
+
 /** 3-8 uppercase ASCII letters or digits. */
 export function normalizeCurrency(value: string): string {
-  const normalized = value.trim().toUpperCase();
+  // ASCII only, matching `to_ascii_uppercase` in the consensus code. JavaScript
+  // `toUpperCase` applies the full Unicode mapping, so "usß" became "USSS" and
+  // "uſd" became "USD": the chain accepted the first as a currency of its own
+  // and rejected the second outright, while the SDK reported success for both.
+  const normalized = trimLikeRust(value).replace(/[a-z]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 32),
+  );
   if (!/^[A-Z0-9]{3,8}$/.test(normalized)) {
     throw new Error("currency must be 3-8 uppercase ASCII letters or digits");
   }
@@ -316,9 +384,10 @@ export interface CreateDocumentArgs {
 }
 
 export function buildCreateDocumentPayload(args: CreateDocumentArgs): BuiltPayload {
+  b32(args.issuer, "issuer");
   const currency = normalizeCurrency(args.currency);
-  const legalId = args.legalId.trim();
-  const docNumber = args.docNumber.trim();
+  const legalId = trimLikeRust(args.legalId);
+  const docNumber = trimLikeRust(args.docNumber);
   const issuedAt = BigInt(args.issuedAt);
   const dueAt = BigInt(args.dueAt);
   if (dueAt !== 0n && dueAt < issuedAt) {
@@ -328,20 +397,22 @@ export function buildCreateDocumentPayload(args: CreateDocumentArgs): BuiltPaylo
   const data = concat(
     new Uint8Array([OP_CREATE_DOCUMENT, GRAPH_VERSION]),
     id,
-    args.schemaId,
+    b32(args.schemaId, "schemaId"),
     u32(args.schemaVersion),
-    args.schemaHash,
-    args.subject,
+    b32(args.schemaHash, "schemaHash"),
+    b32(args.subject, "subject"),
     u128(args.faceAmount),
     u128(args.financingBase),
     u64(args.issuedAt),
     u64(args.dueAt),
-    args.payloadHash,
+    b32(args.payloadHash, "payloadHash"),
     packCurrency(currency),
-    str16(args.docType.trim()),
+    str16(trimLikeRust(args.docType)),
     str16(legalId),
     str16(docNumber),
-    str16(args.payloadUri),
+    // The chain trims this too; signing the untrimmed form would store a
+    // different string than the caller reviewed.
+    str16(trimLikeRust(args.payloadUri)),
   );
   return { id, payload: invoke(data) };
 }
@@ -356,9 +427,9 @@ export function buildUpdateDocumentStatusPayload(args: {
   }
   const data = concat(
     new Uint8Array([OP_UPDATE_DOCUMENT_STATUS, GRAPH_VERSION]),
-    args.docId,
+    b32(args.docId, "docId"),
     new Uint8Array([args.newStatus]),
-    args.reasonHash ?? new Uint8Array(32),
+    b32(args.reasonHash ?? new Uint8Array(32), "reasonHash"),
   );
   return invoke(data);
 }
@@ -396,15 +467,15 @@ export function buildCreateEdgePayload(args: CreateEdgeArgs): BuiltPayload {
   const data = concat(
     new Uint8Array([OP_CREATE_EDGE, GRAPH_VERSION]),
     id,
-    args.parent,
-    args.child,
+    b32(args.parent, "parent"),
+    b32(args.child, "child"),
     relation,
     u32(args.relation.version),
-    args.schemaId,
+    b32(args.schemaId, "schemaId"),
     u32(args.schemaVersion),
-    args.schemaHash,
+    b32(args.schemaHash, "schemaHash"),
     u128(args.amount),
-    args.payloadHash ?? new Uint8Array(32),
+    b32(args.payloadHash ?? new Uint8Array(32), "payloadHash"),
     args.salt,
     packCurrency(currency),
     str16(args.relation.namespace),
@@ -420,8 +491,8 @@ export function buildRevokeEdgePayload(args: {
   return invoke(
     concat(
       new Uint8Array([OP_REVOKE_EDGE, GRAPH_VERSION]),
-      args.edgeId,
-      args.reasonHash ?? new Uint8Array(32),
+      b32(args.edgeId, "edgeId"),
+      b32(args.reasonHash ?? new Uint8Array(32), "reasonHash"),
     ),
   );
 }
@@ -445,8 +516,8 @@ export function buildPledgePayload(args: PledgeArgs): BuiltPayload {
   const data = concat(
     new Uint8Array([OP_PLEDGE, GRAPH_VERSION]),
     id,
-    args.docId,
-    args.financingDocId,
+    b32(args.docId, "docId"),
+    b32(args.financingDocId, "financingDocId"),
     u128(args.amount),
     args.salt,
     packCurrency(currency),
@@ -461,8 +532,8 @@ export function buildReleasePledgePayload(args: {
   return invoke(
     concat(
       new Uint8Array([OP_RELEASE_PLEDGE, GRAPH_VERSION]),
-      args.docId,
-      args.edgeId,
+      b32(args.docId, "docId"),
+      b32(args.edgeId, "edgeId"),
     ),
   );
 }
@@ -486,8 +557,8 @@ export function buildApplyCreditPayload(args: ApplyCreditArgs): BuiltPayload {
   const data = concat(
     new Uint8Array([OP_APPLY_CREDIT, GRAPH_VERSION]),
     id,
-    args.invoiceId,
-    args.creditId,
+    b32(args.invoiceId, "invoiceId"),
+    b32(args.creditId, "creditId"),
     u128(args.amount),
     args.salt,
     packCurrency(currency),

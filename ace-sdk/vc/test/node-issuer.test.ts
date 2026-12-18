@@ -180,3 +180,23 @@ test("printing or serializing an issuer does not reveal its mnemonic or issuer s
     assert.ok(!text.includes(mnemonic) && !text.includes(passphrase), "the issuer printed its secrets");
   }
 });
+
+test("canonicalization refuses values that are not plain JSON data", () => {
+  // A Date, Map, Set or class instance has no own enumerable properties, so
+  // `Object.keys` saw nothing and every one of them canonicalized to "{}".
+  // The claim commitment, the claim root and the issuer's signature then came
+  // out identical for every value, and the credential bound nothing at all.
+  assert.throws(() => canonicalize(new Date("1990-01-01")), /unsupported value/);
+  assert.throws(() => canonicalize(new Map([["a", 1]])), /unsupported value/);
+  assert.throws(() => canonicalize(new Set([1, 2])), /unsupported value/);
+  assert.throws(() => canonicalize(new Uint8Array([1, 2])), /unsupported value/);
+  class Holder {
+    constructor(readonly value: string) {}
+  }
+  assert.throws(() => canonicalize(new Holder("x")), /unsupported value/);
+
+  // Plain JSON data still canonicalizes, and distinct values stay distinct.
+  assert.equal(canonicalize({ b: 1, a: "x" }), '{"a":"x","b":1}');
+  assert.equal(canonicalize(Object.create(null)), "{}");
+  assert.notEqual(canonicalize("1990-01-01"), canonicalize("2010-05-05"));
+});

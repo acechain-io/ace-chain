@@ -18,6 +18,10 @@ import {
   assertPledgeFits,
   buildApplyCreditPayload,
   buildCreateDocumentPayload,
+  trimLikeRust,
+  u128,
+  u16,
+  u64,
   buildCreateEdgePayload,
   buildPledgePayload,
   buildRegisterSchemaPayload,
@@ -327,4 +331,70 @@ test("local DAG pre-check matches consensus", () => {
   assert.deepEqual(walkLineage([active(a, b), active(b, c)], a), [b, c]);
   assert.deepEqual(walkLineage([active(a, b), active(b, c)], c, "upstream"), [b, a]);
   assert.deepEqual(walkLineage([revoked], a), []);
+});
+
+test("currency normalization is ASCII-only, as the consensus code is", () => {
+  // JavaScript `toUpperCase` folds these into valid-looking currencies that
+  // Rust's `to_ascii_uppercase` never produces. "usß" became "USSS", which the
+  // chain accepted as a currency of its own, so the invoice was booked in a
+  // currency the caller never asked for.
+  assert.throws(() => normalizeCurrency("usß"), /3-8 uppercase ASCII/);
+  assert.throws(() => normalizeCurrency("uſd"), /3-8 uppercase ASCII/);
+  assert.throws(() => normalizeCurrency("ısd"), /3-8 uppercase ASCII/);
+  assert.equal(normalizeCurrency(" usd "), "USD");
+});
+
+test("trimming matches Rust's whitespace set", () => {
+  // JS `trim` strips U+FEFF and keeps U+0085; Rust's `trim` does the opposite.
+  // Either way the chain hashes different bytes into `document_id` than the
+  // SDK did, so the transaction is rejected after paying, or stored under a
+  // legal id the caller never supplied.
+  assert.equal(trimLikeRust("VAT-123\u0085"), "VAT-123");
+  assert.equal(trimLikeRust("﻿VAT-123"), "﻿VAT-123");
+  assert.equal(trimLikeRust("  VAT-123\t"), "VAT-123");
+});
+
+test("integer encoders reject empty, fractional and oversized input", () => {
+  // `BigInt("")` is 0n, so an empty amount field signed a zero-face invoice
+  // that the chain accepted.
+  assert.throws(() => u128(""), /decimal integer/);
+  assert.throws(() => u128("  "), /decimal integer/);
+  assert.throws(() => u128("1.5"), /decimal integer/);
+  assert.throws(() => u128(-1), /negative/);
+  // `DataView` setters silently take the value modulo the field width.
+  assert.throws(() => u16(65536), /16 bits/);
+  assert.throws(() => u64(2n ** 64n), /64 bits/);
+  assert.throws(() => u64(9007199254740993), /safe integer/);
+  assert.deepEqual(u128("1000"), u128(1000n));
+});
+
+test("builders reject a fixed-width field of the wrong length", () => {
+  // A 20-byte EVM address passed as `subject` used to shift every later field,
+  // so the payload was signed and paid for before the chain rejected it.
+  const evmAddress = new Uint8Array(20).fill(0x11);
+  assert.throws(
+    () =>
+      buildCreateDocumentPayload({
+        schemaId: new Uint8Array(32),
+        schemaVersion: 1,
+        schemaHash: new Uint8Array(32),
+        issuer: new Uint8Array(32),
+        subject: evmAddress,
+        docType: "invoice",
+        legalId: "VAT-123",
+        docNumber: "INV-1",
+        currency: "USD",
+        faceAmount: 1n,
+        financingBase: 0n,
+        issuedAt: 1n,
+        dueAt: 0n,
+        payloadHash: new Uint8Array(32),
+        payloadUri: "",
+      }),
+    /subject must be 32 bytes, got 20/,
+  );
+  assert.throws(
+    () => buildRevokeEdgePayload({ edgeId: new Uint8Array(31) }),
+    /edgeId must be 32 bytes/,
+  );
 });

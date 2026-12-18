@@ -102,6 +102,19 @@ export function canonicalize(value: unknown): string {
   }
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
   if (typeof value === "object") {
+    // Only a plain object. `Object.keys` sees no own enumerable properties on a
+    // Date, Map, Set or class instance, so every one of them canonicalized to
+    // "{}": the claim commitment, the claim root and the issuer's signature
+    // came out identical for every value, and the credential bound nothing.
+    // The Rust side cannot hit this because `commit_claim` takes a
+    // `serde_json::Value`; here the claim value is `unknown`, so reject it.
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new Error(
+        `unsupported value in ACE VC canonicalization: ${value.constructor?.name ?? "non-plain object"}; ` +
+          "pass JSON data (for a date, an ISO 8601 string)",
+      );
+    }
     const obj = value as Record<string, unknown>;
     return `{${Object.keys(obj).sort().map((k) => `${canonicalize(k)}:${canonicalize(obj[k])}`).join(",")}}`;
   }
