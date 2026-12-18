@@ -361,8 +361,7 @@ pub fn encrypted_mint_envelope_len(tx: &ace_runtime::types::transaction::Transac
     if payload[1..33] != NFT_PROGRAM_ID {
         return None;
     }
-    let flagged_metas = ace_runtime::config::rules_2026_11_21_active(&tx.attestation.domain);
-    let data = payload.get(invoke_data_start(payload, flagged_metas)..)?;
+    let data = payload.get(invoke_data_start(payload, true)..)?;
     if !matches!(data.first().copied(), Some(0x11 | 0x12)) || data.len() < 5 {
         return None;
     }
@@ -380,6 +379,90 @@ pub fn encrypted_mint_envelope_len(tx: &ace_runtime::types::transaction::Transac
         return None;
     }
     Some(env_len)
+}
+
+/// What a graph record costs in state beyond the instruction that created it.
+/// `serde_json` stores each `[u8; 32]` as a decimal array of up to 128
+/// characters and each `u128` as up to 39, against 32 and 16 bytes on the
+/// wire, and the field names are stored too. Measured worst case over a
+/// minimal document, a maximal document and a maximal edge: 768 bytes
+/// (`the_storage_surcharge_covers_what_a_graph_write_stores` pins it).
+const GRAPH_STORAGE_OVERHEAD_BYTES: u64 = 1024;
+const NFT_COLLECTION_STORAGE_OVERHEAD_BYTES: u64 = 256;
+const NFT_MINT_STORAGE_OVERHEAD_BYTES: u64 = 640;
+
+/// Deterministic bytes of permanent state an SVM write is charged for before
+/// execution. Covers the graph write instructions, NFT collection and mint
+/// writes, and the envelope length a burn declares it will delete. Transfer
+/// does not move those bytes. Non-SVM payloads are zero.
+pub fn native_storage_surcharge_bytes_for_payload(payload: &[u8]) -> u64 {
+    if payload.len() < 34 || payload[0] != OP_SVM_INVOKE {
+        return 0;
+    }
+    let Some(data) = payload.get(invoke_data_start(payload, true)..) else {
+        return 0;
+    };
+    let opcode = data.first().copied().unwrap_or(0);
+    if payload[1..33] == GRAPH_PROGRAM_ID {
+        // Only the instructions that add a record. UpdateDocumentStatus
+        // (0x11), RevokeEdge (0x21) and ReleasePledge (0x31) rewrite one in
+        // place, so they add no permanent state and this surcharge, which
+        // prices permanent state, does not apply to them.
+        let adds_record = matches!(opcode, 0x00 | 0x10 | 0x20 | 0x30 | 0x32);
+        return if adds_record {
+            (data.len() as u64).saturating_add(GRAPH_STORAGE_OVERHEAD_BYTES)
+        } else {
+            0
+        };
+    }
+    if payload[1..33] == NFT_PROGRAM_ID {
+        return match opcode {
+            0x00 => (data.len() as u64).saturating_add(NFT_COLLECTION_STORAGE_OVERHEAD_BYTES),
+            0x10 | 0x11 | 0x12 => {
+                (data.len() as u64).saturating_add(NFT_MINT_STORAGE_OVERHEAD_BYTES)
+            }
+            // The declared length is what execution deletes. Cap it at the
+            // largest envelope a mint can store, so an oversized declaration
+            // cannot price itself past that.
+            0x22 => {
+                if data.len() < 21 {
+                    0
+                } else {
+                    let declared = u32::from_le_bytes(data[17..21].try_into().unwrap()) as u64;
+                    declared.min(nft_runtime::MAX_ONCHAIN_ENVELOPE_BYTES as u64)
+                }
+            }
+            _ => 0,
+        };
+    }
+    0
+}
+
+/// Permanent-state surcharge bytes for `tx`, summing every call in an atomic batch.
+pub fn native_storage_surcharge_bytes(
+    tx: &ace_runtime::types::transaction::Transaction,
+) -> u64 {
+    if let Some(calls) = crate::atomic_batch::calls(&tx.payload) {
+        return calls.iter().fold(0u64, |total, call| {
+            let call_tx = crate::atomic_batch::call_tx(tx, call);
+            total.saturating_add(native_storage_surcharge_bytes_for_payload(
+                &call_tx.payload,
+            ))
+        });
+    }
+    native_storage_surcharge_bytes_for_payload(&tx.payload)
+}
+
+pub fn native_storage_surcharge_fee(
+    tx: &ace_runtime::types::transaction::Transaction,
+) -> u64 {
+    native_storage_surcharge_bytes(tx)
+        .saturating_mul(crate::nft_runtime::ENVELOPE_STORAGE_FEE_PER_BYTE)
+}
+
+pub fn native_storage_surcharge_fee_for_payload(payload: &[u8]) -> u64 {
+    native_storage_surcharge_bytes_for_payload(payload)
+        .saturating_mul(crate::nft_runtime::ENVELOPE_STORAGE_FEE_PER_BYTE)
 }
 
 /// Build `MintUniqueEncrypted` (`0x11`) — on-chain envelope ≤ 512 KiB, hybrid v3.
@@ -447,29 +530,30 @@ pub fn build_nft_transfer_payload(
     nft_invoke_payload(&[*collection_id, *to_idcom], &data)
 }
 
-/// Build `Burn` (`0x22`).
-pub fn build_nft_burn_payload(collection_id: &[u8; 32], token_id: u128) -> Vec<u8> {
-    let mut data = Vec::with_capacity(17);
+/// Build `Burn` (`0x22`). `cleared_bytes` is the stored envelope length;
+/// execution rejects the burn before deleting anything when it does not match.
+pub fn build_nft_burn_payload(
+    collection_id: &[u8; 32],
+    token_id: u128,
+    cleared_bytes: u32,
+) -> Vec<u8> {
+    let mut data = Vec::with_capacity(21);
     data.push(0x22);
     data.extend_from_slice(&token_id.to_le_bytes());
+    data.extend_from_slice(&cleared_bytes.to_le_bytes());
     nft_invoke_payload(&[*collection_id], &data)
 }
 
 // ── System Program ──
 
-/// Top-level Allocate/Assign: the caller's own account, or an account no
-/// program owns yet. An account already assigned to a program is off limits.
-fn require_unassigned_or_self(
-    state: &StateTree,
-    caller: &AccountId,
-    account: &[u8; 32],
-) -> Result<(), String> {
-    if caller.as_bytes() == account
-        || account_data::get_owner(state, account) == SYSTEM_PROGRAM_ID
-    {
+/// Top-level Allocate/Assign: only the caller's own account. A missing owner
+/// slot reads as SystemProgram, so accepting any system-owned account let a
+/// stranger assign built-in program accounts or another user's account.
+fn require_self(caller: &AccountId, account: &[u8; 32]) -> Result<(), String> {
+    if caller.as_bytes() == account {
         return Ok(());
     }
-    Err("account is owned by another program".into())
+    Err("account must be the caller's own account".into())
 }
 
 /// Handles native transfers and account creation.
@@ -523,7 +607,7 @@ impl SvmProgram for SystemProgram {
                 if accounts.is_empty() || data.len() < 9 {
                     return Err("allocate: missing args".into());
                 }
-                require_unassigned_or_self(state, caller, &accounts[0])?;
+                require_self(caller, &accounts[0])?;
                 let space = u64::from_le_bytes(data[1..9].try_into().unwrap()) as usize;
                 account_data::allocate(state, &accounts[0], space)
             }
@@ -533,7 +617,7 @@ impl SvmProgram for SystemProgram {
                 }
                 let mut owner = [0u8; 32];
                 owner.copy_from_slice(&data[1..33]);
-                require_unassigned_or_self(state, caller, &accounts[0])?;
+                require_self(caller, &accounts[0])?;
                 account_data::assign(state, &accounts[0], &owner)
             }
             other => Err(format!("SystemProgram: unknown instruction 0x{other:02x}")),
@@ -936,13 +1020,13 @@ impl SvmProgram for TokenProgram {
 ///
 /// Instructions:
 /// - `0x00` CreateCollection: `accounts[0]=collection_id, accounts[1]=seed`; `collection_id` must equal
-///   [`user_collection_id`]`(caller, seed)`, or [`nft_runtime::vadar_sa2_collection_id`]`(seed)` with `seed` the
-///   DiscoveryID: a recovery blob is looked up by DiscoveryID alone, without the account that stored it
+///   [`user_collection_id`]`(caller, seed)`, or [`nft_runtime::vadar_sa2_collection_id`]`(caller, seed)` with
+///   `seed` the DiscoveryID and `caller` the owner bound into the collection id
 /// - `0x10` MintUnique: `accounts[0]=collection_id, accounts[1]=to_idcom`
 /// - `0x11` MintUniqueEncrypted: same accounts; on-chain hybrid-v3 envelope
 /// - `0x12` MintUnique VA-DAR SA2 blob: same wire as `0x11`; passphrase-sealed mnemonic
 /// - `0x20` Transfer: `accounts[0]=collection_id, accounts[1]=to_idcom`, `data[1..17]=token_id`
-/// - `0x22` Burn: `accounts[0]=collection_id`, `data[1..17]=token_id`
+/// - `0x22` Burn: `accounts[0]=collection_id`, `data[1..17]=token_id`, `data[17..21]=cleared envelope bytes`
 pub struct NftProgram;
 
 impl SvmProgram for NftProgram {
@@ -975,10 +1059,12 @@ impl SvmProgram for NftProgram {
                     return Err("create_collection: missing args".into());
                 }
                 if accounts[0] != user_collection_id(caller.as_bytes(), &accounts[1])
-                    && accounts[0] != nft_runtime::vadar_sa2_collection_id(&accounts[1])
+                    && accounts[0]
+                        != nft_runtime::vadar_sa2_collection_id(caller.as_bytes(), &accounts[1])
                 {
                     return Err(
-                        "create_collection: collection id must be user_collection_id(caller, seed)".into(),
+                        "create_collection: collection id must be user_collection_id(caller, seed) or vadar_sa2_collection_id(caller, discovery_id)"
+                            .into(),
                     );
                 }
                 let standard = data[1];
@@ -1156,11 +1242,13 @@ impl SvmProgram for NftProgram {
                 Ok(state_changes)
             }
             0x22 => {
-                if accounts.is_empty() || data.len() < 17 {
+                if accounts.is_empty() || data.len() < 21 {
                     return Err("nft_burn: missing args".into());
                 }
                 let token_id = u128::from_le_bytes(data[1..17].try_into().unwrap());
-                let mut changes = nft_runtime::burn_unique(state, &accounts[0], token_id, caller)?;
+                let declared = u32::from_le_bytes(data[17..21].try_into().unwrap()) as u64;
+                let mut changes =
+                    nft_runtime::burn_unique(state, &accounts[0], token_id, caller, declared)?;
                 state_changes.append(&mut changes);
                 Ok(state_changes)
             }
@@ -1304,7 +1392,7 @@ mod payload_builder_tests {
     }
 
     /// A collection id is bound to the account that creates it, so nobody can take (or front-run) the id of a
-    /// collection another account derives for itself; a Vadar SA2 id is bound to its DiscoveryID instead.
+    /// collection another account derives for itself, including a Vadar SA2 collection for a DiscoveryID.
     #[test]
     fn create_collection_accepts_only_an_id_bound_to_its_creator() {
         let mut state = StateTree::new();
@@ -1325,9 +1413,84 @@ mod payload_builder_tests {
         assert!(nft_runtime::get_collection(&state, &id).is_some());
 
         let discovery = [0x44u8; 32];
-        let vadar = nft_runtime::vadar_sa2_collection_id(&discovery);
-        assert!(create(&mut state, &squatter, vadar, [0x45u8; 32]).is_err());
+        let vadar = nft_runtime::vadar_sa2_collection_id(owner.as_bytes(), &discovery);
+        assert!(create(&mut state, &squatter, vadar, discovery).is_err());
+        assert!(nft_runtime::get_collection(&state, &vadar).is_none());
         assert!(create(&mut state, &owner, vadar, discovery).is_ok());
+    }
+
+    #[test]
+    fn native_storage_surcharge_prices_graph_and_nft_writes() {
+        let schema = crate::graph::builtin_schema_by_name("ace", "invoice", 1).unwrap();
+        let graph_doc = crate::graph::build_create_document_payload(
+            &schema.schema_id,
+            schema.schema_version,
+            &schema.schema_hash,
+            &[0x11u8; 32],
+            &[0x12u8; 32],
+            "invoice",
+            "VAT-123",
+            "INV-1",
+            "USD",
+            1_000,
+            800,
+            1_700_000_000,
+            1_700_086_400,
+            &[0u8; 32],
+            "ace://invoice/INV-1",
+        )
+        .1;
+        assert!(native_storage_surcharge_fee_for_payload(&graph_doc) > 0);
+
+        let nft_mint = build_nft_mint_unique_payload(
+            &[0x21u8; 32],
+            &[0x22u8; 32],
+            0,
+            "",
+            &[0u8; 32],
+            "",
+        );
+        assert!(native_storage_surcharge_fee_for_payload(&nft_mint) > 0);
+
+        let encrypted = build_nft_mint_unique_encrypted_payload(
+            &[0x21u8; 32],
+            &[0x22u8; 32],
+            0,
+            "",
+            &[0u8; 32],
+            0,
+            "",
+            &[0xABu8; 100],
+        );
+        assert!(
+            native_storage_surcharge_fee_for_payload(&encrypted)
+                > nft_runtime::envelope_storage_fee(100)
+        );
+
+        let transfer = build_nft_transfer_payload(&[0x21u8; 32], &[0x22u8; 32], 0);
+        assert_eq!(native_storage_surcharge_fee_for_payload(&transfer), 0);
+        let burn = build_nft_burn_payload(&[0x21u8; 32], 7, 200);
+        assert_eq!(
+            native_storage_surcharge_fee_for_payload(&burn),
+            nft_runtime::envelope_storage_fee(200)
+        );
+        let short = build_nft_burn_payload(&[0x21u8; 32], 7, 1);
+        assert_eq!(
+            native_storage_surcharge_fee_for_payload(&short),
+            nft_runtime::envelope_storage_fee(1)
+        );
+        assert_eq!(native_storage_surcharge_fee_for_payload(&[0x01; 40]), 0);
+
+        let batch = ace_engine::TransactionOp::AtomicBatch {
+            nonce: 0,
+            calls: vec![graph_doc.clone(), nft_mint.clone()],
+        }
+        .encode();
+        assert_eq!(
+            native_storage_surcharge_bytes(&fee_tx(&batch, 1)),
+            native_storage_surcharge_bytes_for_payload(&graph_doc)
+                + native_storage_surcharge_bytes_for_payload(&nft_mint)
+        );
     }
 
     /// SystemProgram CreateAccount is refused, so it cannot take an id without

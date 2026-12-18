@@ -29,7 +29,7 @@ const AUTH_DOMAIN: &[u8] = b"va-dar:registry:auth:v1";
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DiscoveryRecord {
     /// Content identifier of the SA2 blob. For ACE this is the Unique721
-    /// collection id `SHA-256(b"ace-vadar-sa2-v1:" || discovery_id)`.
+    /// collection id `SHA-256(b"ace-vadar-sa2-v1:" || owner_id_com || discovery_id)`.
     /// All zeros was the legacy "inline artifact" encoding.
     pub cid: [u8; 32],
 

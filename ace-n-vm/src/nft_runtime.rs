@@ -61,10 +61,18 @@ pub const MAX_NAME_LEN: usize = 96;
 pub const MAX_SYMBOL_LEN: usize = 32;
 pub const MAX_BASE_URI_LEN: usize = 256;
 pub const MAX_ITEM_URI_LEN: usize = 512;
-pub const MAX_KIND_LEN: usize = 32;
+/// 31, not 32: `write_item_kind` packs the length into byte 0 of the slot and
+/// the bytes into the remaining 31. The exported constant is what the SDKs and
+/// the RPC builders validate against, so a 32-byte kind used to pass every
+/// pre-check, have its storage fee charged, and then fail during execution —
+/// the sender paid up to 0.52 ACE for an encrypted mint that wrote nothing.
+pub const MAX_KIND_LEN: usize = 31;
 /// Testnet on-chain envelope. Compact hybrid JSON (base64 ciphertext) fits
 /// ~256 KiB plaintext; serde number-array encoding does not.
 pub const MAX_ONCHAIN_ENVELOPE_BYTES: usize = 512 * 1024;
+/// Items indexed per owner. Advisory: past this point new items stop being
+/// indexed but the mint or transfer still succeeds (see `owner_index_add`).
+pub const MAX_OWNER_NFTS: u64 = 4096;
 
 /// Extra ACE (9 decimals) charged per stored envelope byte, on top of the
 /// flat native tx fee. 1_000 ≈ 0.000001 ACE/byte ≈ 1 ACE per MiB of
@@ -76,10 +84,16 @@ pub const MAX_VADAR_SA2_ENVELOPE_BYTES: usize = 4096;
 pub const VADAR_SA2_TOKEN_ID: u128 = 0;
 const VADAR_SA2_COLLECTION_PREFIX: &[u8] = b"ace-vadar-sa2-v1:";
 
-/// Deterministic Unique721 collection for one DiscoveryID's SA2 blob.
-pub fn vadar_sa2_collection_id(discovery_id: &[u8; 32]) -> [u8; 32] {
+/// Deterministic Unique721 collection for one owner's SA2 blob under a
+/// DiscoveryID. The owner is part of the id: deriving it from the DiscoveryID
+/// alone let anyone who learned a DiscoveryID create that collection first and
+/// hold its authority, locking the real owner out of their recovery slot.
+/// Recovery does not recompute this — it reads the collection id published in
+/// the VA-DAR discovery record — so binding the owner costs nothing there.
+pub fn vadar_sa2_collection_id(owner: &[u8; 32], discovery_id: &[u8; 32]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(VADAR_SA2_COLLECTION_PREFIX);
+    hasher.update(owner);
     hasher.update(discovery_id);
     let mut out = [0u8; 32];
     out.copy_from_slice(&hasher.finalize());
@@ -247,6 +261,38 @@ pub fn get_payload(
     })
 }
 
+/// One page of the owner index: entries in `start..start+limit`, the total
+/// count, and the next start (`None` at the end). Reads only the page's slots,
+/// so one RPC call cannot walk the whole index under the state read lock.
+pub fn list_nfts_by_owner_page(
+    state: &StateTree,
+    owner: &[u8; 32],
+    start: u64,
+    limit: u64,
+) -> (Vec<NftOwnerEntry>, u64, Option<u64>) {
+    let program = nft_program_account_id();
+    let cnt_raw = state.get_storage(&program, &slot1(OWN_CNT_PREFIX, owner));
+    // The count comes from storage and bounds the loop, so clamp it.
+    let total = u64::from_le_bytes(cnt_raw[0..8].try_into().unwrap()).min(MAX_OWNER_NFTS);
+    if limit == 0 || start >= total {
+        return (Vec::new(), total, None);
+    }
+    let end = start.saturating_add(limit).min(total);
+    let mut out = Vec::new();
+    for index in start..end {
+        let col = state.get_storage(&program, &own_list_col_slot(owner, index));
+        if col == ZERO32 {
+            continue;
+        }
+        let tid_raw = state.get_storage(&program, &own_list_tid_slot(owner, index));
+        out.push(NftOwnerEntry {
+            collection_id: col,
+            token_id: u128::from_le_bytes(tid_raw[0..16].try_into().unwrap()),
+        });
+    }
+    (out, total, (end < total).then_some(end))
+}
+
 pub fn list_nfts_by_owner(state: &StateTree, owner: &[u8; 32]) -> Vec<NftOwnerEntry> {
     let program = nft_program_account_id();
     let cnt_raw = state.get_storage(&program, &slot1(OWN_CNT_PREFIX, owner));
@@ -406,6 +452,16 @@ pub fn mint_unique_encrypted(
     {
         return Err("invalid commitment_binds".into());
     }
+    // `COMMITMENT_BINDS_ENVELOPE` is a claim that the commitment is the hash of
+    // the stored bytes, and the chain publishes it alongside the commitment.
+    // Nothing checked it, so the flag told a verifier nothing. Hashing the
+    // envelope costs far less than the writes this mint already pays for.
+    // `COMMITMENT_BINDS_PLAINTEXT` stays unverifiable on chain by construction.
+    if commitment_binds == COMMITMENT_BINDS_ENVELOPE
+        && content_commitment.as_slice() != Sha256::digest(envelope).as_slice()
+    {
+        return Err("content_commitment must be SHA-256(envelope) when it binds the envelope".into());
+    }
     let mut flags = (item_flags & ITEM_FLAG_SOULBOUND) | ITEM_FLAG_HAS_PAYLOAD;
     if col.flags & COL_FLAG_TRANSFERABLE == 0 {
         flags |= ITEM_FLAG_SOULBOUND;
@@ -478,6 +534,17 @@ pub fn mint_unique_vadar_sa2(
     }
     if col.flags & COL_FLAG_ENCRYPTED_ALLOWED == 0 {
         return Err("collection does not allow encrypted payloads".into());
+    }
+    // One blob, at `VADAR_SA2_TOKEN_ID`. Token ids never repeat, so a second
+    // mint would land somewhere the readers never look: recovery resolves a
+    // collection from the discovery record and then reads token 0 only. Before
+    // burning cleared the payload this was unreachable; now it has to be
+    // refused, loudly, rather than storing a blob nobody can find.
+    if col.next_token_id != VADAR_SA2_TOKEN_ID {
+        return Err(
+            "this VA-DAR SA2 collection has already held its blob; recovery only reads token 0"
+                .into(),
+        );
     }
     if envelope.len() < 14 {
         return Err("SA2 envelope is too short".into());
@@ -561,11 +628,52 @@ pub fn transfer_unique(
     Ok(changes)
 }
 
+/// Envelope bytes stored for an item, zero when it holds no payload.
+pub fn stored_envelope_len(state: &StateTree, collection_id: &[u8; 32], token_id: u128) -> u64 {
+    let hdr = state.get_storage(
+        &nft_program_account_id(),
+        &pay_hdr_slot(collection_id, token_id),
+    );
+    u64::from(u32::from_le_bytes(hdr[0..4].try_into().unwrap()))
+}
+
+/// Delete an item's envelope. Burning used to leave the header and every chunk
+/// in state, so `ace_getNftPayload` kept serving the ciphertext of a burned
+/// item and the bytes stayed replicated on every validator for good.
+fn clear_payload(
+    state: &mut StateTree,
+    collection_id: &[u8; 32],
+    token_id: u128,
+) -> Vec<StateChange> {
+    let program = nft_program_account_id();
+    let hdr_slot = pay_hdr_slot(collection_id, token_id);
+    let hdr = state.get_storage(&program, &hdr_slot);
+    let chunks = u16::from_le_bytes(hdr[4..6].try_into().unwrap());
+    let mut changes = Vec::new();
+    for index in 0..chunks {
+        let slot = pay_chunk_slot(collection_id, token_id, index);
+        let old = state.get_storage(&program, &slot);
+        if old != ZERO32 {
+            state.set_storage(&program, slot, ZERO32);
+            changes.push(storage_change(program, slot, old, ZERO32));
+        }
+    }
+    if hdr != ZERO32 {
+        state.set_storage(&program, hdr_slot, ZERO32);
+        changes.push(storage_change(program, hdr_slot, hdr, ZERO32));
+    }
+    changes
+}
+
+/// `declared_bytes` is the envelope length the caller says it is deleting. The
+/// fee is charged on that figure before execution, so execution refuses to
+/// proceed unless it matches what the item actually stores.
 pub fn burn_unique(
     state: &mut StateTree,
     collection_id: &[u8; 32],
     token_id: u128,
     caller: &AccountId,
+    declared_bytes: u64,
 ) -> Result<Vec<StateChange>, String> {
     let col = get_collection(state, collection_id).ok_or("collection does not exist")?;
     if col.flags & COL_FLAG_BURNABLE == 0 {
@@ -578,9 +686,15 @@ pub fn burn_unique(
     if item.owner_idcom != *caller.as_bytes() {
         return Err("caller is not item owner".into());
     }
+    let stored = stored_envelope_len(state, collection_id, token_id);
+    if declared_bytes != stored {
+        return Err(format!(
+            "burn cleared_bytes {declared_bytes} does not match the stored envelope length {stored}"
+        ));
+    }
 
     let program = nft_program_account_id();
-    let mut changes = Vec::new();
+    let mut changes = clear_payload(state, collection_id, token_id);
 
     let owner_slot = item_owner_slot(collection_id, token_id);
     state.set_storage(&program, owner_slot, ZERO32);
@@ -595,6 +709,8 @@ pub fn burn_unique(
     let old_meta = state.get_storage(&program, &meta_slot);
     let mut new_meta = old_meta;
     new_meta[3] |= ITEM_FLAG_BURNED;
+    // The envelope is gone, so the item must stop advertising one.
+    new_meta[3] &= !ITEM_FLAG_HAS_PAYLOAD;
     state.set_storage(&program, meta_slot, new_meta);
     changes.push(storage_change(program, meta_slot, old_meta, new_meta));
 
@@ -746,6 +862,15 @@ fn owner_index_add(
     let cnt_slot = slot1(OWN_CNT_PREFIX, owner);
     let old_cnt = state.get_storage(&program, &cnt_slot);
     let count = u64::from_le_bytes(old_cnt[0..8].try_into().unwrap());
+    if count >= MAX_OWNER_NFTS {
+        // Advisory, as in `token_runtime::insert_owner_mint`. Minting needs no
+        // consent from the recipient and a collection authority can make its
+        // items both soulbound and non-burnable, so an owner cannot remove
+        // what was sent to them. Without a bound the index grows forever and
+        // `ace_getNftsByOwner` walks all of it. The item records stay
+        // authoritative; only the reverse lookup stops growing.
+        return Ok(changes);
+    }
     let mut new_cnt = ZERO32;
     new_cnt[0..8].copy_from_slice(&(count + 1).to_le_bytes());
     state.set_storage(&program, cnt_slot, new_cnt);
@@ -1192,7 +1317,7 @@ mod tests {
         assert_eq!(get_item(&state, &col, tid).unwrap().owner_idcom, alice());
 
         let alice_id = AccountId::from_bytes(alice());
-        burn_unique(&mut state, &col, tid, &alice_id).unwrap();
+        burn_unique(&mut state, &col, tid, &alice_id, 0).unwrap();
         assert!(list_nfts_by_owner(&state, &alice()).is_empty());
         assert!(get_item(&state, &col, tid).unwrap().flags & ITEM_FLAG_BURNED != 0);
     }
@@ -1250,12 +1375,13 @@ mod tests {
     #[test]
     fn vadar_sa2_blob_roundtrip_and_collection_id() {
         let discovery = [0x02u8; 32];
-        let col = vadar_sa2_collection_id(&discovery);
+        let col = vadar_sa2_collection_id(authority().as_bytes(), &discovery);
         assert_eq!(
             hex::encode(col),
             hex::encode({
                 let mut hasher = Sha256::new();
                 hasher.update(b"ace-vadar-sa2-v1:");
+                hasher.update(authority().as_bytes());
                 hasher.update(discovery);
                 hasher.finalize()
             })
@@ -1300,6 +1426,51 @@ mod tests {
         let payload = get_payload(&state, &col, tid).unwrap();
         assert_eq!(payload.envelope, envelope);
         assert_eq!(encryption_label(item.encryption), "vadar-sa2");
+    }
+
+    #[test]
+    fn a_burned_sa2_slot_cannot_be_refilled_at_an_unreadable_token() {
+        // Recovery resolves the collection from the discovery record and then
+        // reads token 0. Token ids never repeat, so a second mint would store
+        // the blob at token 1 where nothing looks for it; the wallet would
+        // report success and the mnemonic would be unrecoverable.
+        let mut state = StateTree::new();
+        let auth = authority();
+        let discovery = [0x07u8; 32];
+        let col = vadar_sa2_collection_id(auth.as_bytes(), &discovery);
+        create_collection(
+            &mut state,
+            &col,
+            auth.as_bytes(),
+            STANDARD_UNIQUE721,
+            COL_FLAG_BURNABLE | COL_FLAG_ENCRYPTED_ALLOWED,
+            "VA-DAR SA2",
+            "SA2",
+            "",
+        )
+        .unwrap();
+        let mut envelope = vec![0x01, 0x01];
+        envelope.extend_from_slice(&[0xABu8; 12]);
+        let mut commit = [0u8; 32];
+        commit.copy_from_slice(&Sha256::digest(&envelope)[..]);
+
+        let (tid, _) = mint_unique_vadar_sa2(
+            &mut state, &col, &bob(), &auth, ITEM_FLAG_SOULBOUND, "", &commit, "vadar-sa2",
+            &envelope,
+        )
+        .unwrap();
+        assert_eq!(tid, VADAR_SA2_TOKEN_ID);
+
+        let bob_id = AccountId::from_bytes(bob());
+        burn_unique(&mut state, &col, tid, &bob_id, envelope.len() as u64).unwrap();
+        assert!(get_payload(&state, &col, tid).is_none());
+
+        let err = mint_unique_vadar_sa2(
+            &mut state, &col, &bob(), &auth, ITEM_FLAG_SOULBOUND, "", &commit, "vadar-sa2",
+            &envelope,
+        )
+        .unwrap_err();
+        assert!(err.contains("only reads token 0"), "{err}");
     }
 
     #[test]
@@ -1378,5 +1549,125 @@ mod tests {
             envelope_storage_fee(256 * 1024),
             256 * 1024 * ENVELOPE_STORAGE_FEE_PER_BYTE
         );
+    }
+
+    #[test]
+    fn a_full_owner_index_still_accepts_mints_and_transfers() {
+        // Nobody consents to receiving an NFT, and a collection authority can
+        // make its items soulbound and non-burnable, so an owner cannot clear
+        // this index. Failing closed here would let spam block real receipts.
+        let mut state = StateTree::new();
+        let auth = authority();
+        let col = collection();
+        create_collection(
+            &mut state,
+            &col,
+            auth.as_bytes(),
+            STANDARD_UNIQUE721,
+            COL_FLAG_TRANSFERABLE | COL_FLAG_BURNABLE,
+            "Msgs",
+            "MSG",
+            "",
+        )
+        .unwrap();
+
+        let mut full = ZERO32;
+        full[0..8].copy_from_slice(&MAX_OWNER_NFTS.to_le_bytes());
+        state.set_storage(
+            &nft_program_account_id(),
+            slot1(OWN_CNT_PREFIX, &bob()),
+            full,
+        );
+
+        let (tid, _) = mint_unique(&mut state, &col, &bob(), &auth, 0, "", &[0xAB; 32], "")
+            .expect("a full owner index must not block a mint");
+        // The item itself is authoritative even though the listing stopped.
+        let item = get_item(&state, &col, tid).unwrap();
+        assert_eq!(item.owner_idcom, bob());
+
+        let bob_id = AccountId::from_bytes(bob());
+        transfer_unique(&mut state, &col, tid, &alice(), &bob_id)
+            .expect("a full owner index must not block a transfer out");
+        assert_eq!(get_item(&state, &col, tid).unwrap().owner_idcom, alice());
+        assert_eq!(list_nfts_by_owner(&state, &alice()).len(), 1);
+    }
+
+    #[test]
+    fn an_envelope_commitment_must_match_the_envelope() {
+        // The chain publishes `commitment_binds` next to the commitment, so a
+        // verifier reads it as "the chain checked this hash". Nothing did.
+        let mut state = StateTree::new();
+        let auth = authority();
+        let col = collection();
+        create_collection(
+            &mut state,
+            &col,
+            auth.as_bytes(),
+            STANDARD_UNIQUE721,
+            COL_FLAG_TRANSFERABLE | COL_FLAG_ENCRYPTED_ALLOWED,
+            "Sealed",
+            "SEAL",
+            "",
+        )
+        .unwrap();
+        let envelope = b"acegf-hybrid-kem-v3-envelope".to_vec();
+
+        let err = mint_unique_encrypted(
+            &mut state,
+            &col,
+            &bob(),
+            &auth,
+            0,
+            "",
+            &[0xFF; 32],
+            COMMITMENT_BINDS_ENVELOPE,
+            "message",
+            &envelope,
+        )
+        .unwrap_err();
+        assert!(err.contains("SHA-256(envelope)"), "{err}");
+
+        let mut commit = [0u8; 32];
+        commit.copy_from_slice(&Sha256::digest(&envelope)[..]);
+        mint_unique_encrypted(
+            &mut state,
+            &col,
+            &bob(),
+            &auth,
+            0,
+            "",
+            &commit,
+            COMMITMENT_BINDS_ENVELOPE,
+            "message",
+            &envelope,
+        )
+        .expect("the matching commitment mints");
+    }
+
+    #[test]
+    fn the_exported_kind_limit_is_the_one_the_slot_can_hold() {
+        // The SDKs and the RPC builders validate against `MAX_KIND_LEN`, so a
+        // kind this says is legal must survive `write_item_kind`; otherwise the
+        // storage fee is charged and the mint then fails during execution.
+        let mut state = StateTree::new();
+        let auth = authority();
+        let col = collection();
+        create_collection(
+            &mut state,
+            &col,
+            auth.as_bytes(),
+            STANDARD_UNIQUE721,
+            COL_FLAG_TRANSFERABLE,
+            "Kinds",
+            "KIND",
+            "",
+        )
+        .unwrap();
+        let longest = "k".repeat(MAX_KIND_LEN);
+        let (tid, _) = mint_unique(&mut state, &col, &bob(), &auth, 0, "", &[1; 32], &longest)
+            .expect("a kind of exactly MAX_KIND_LEN bytes must mint");
+        assert_eq!(get_item(&state, &col, tid).unwrap().kind, longest);
+        let too_long = "k".repeat(MAX_KIND_LEN + 1);
+        assert!(mint_unique(&mut state, &col, &bob(), &auth, 0, "", &[2; 32], &too_long).is_err());
     }
 }

@@ -271,13 +271,19 @@ fn require_signer(
     Err("account is not a signer in invoke metas".into())
 }
 
-/// CPI System Allocate/Assign may only touch accounts that are still
-/// System-owned or already owned by the calling program.
+/// CPI System Allocate/Assign may only touch accounts the CPI authority signs
+/// for (the sender, or a PDA elevated by `invoke_signed`) that are still
+/// System-owned or already owned by the calling program. A missing owner slot
+/// reads as SystemProgram, so ownership alone cannot authorize a stranger.
 fn require_system_or_self_owned(
     ctx: &BpfExecContext,
     state: &StateTree,
     key: &[u8; 32],
+    elevated_signer: Option<[u8; 32]>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if elevated_signer.as_ref() != Some(key) {
+        require_signer(ctx, key)?;
+    }
     let owner = crate::svm::account_data::get_owner(state, key);
     if owner == SYSTEM_PROGRAM_ID || owner == ctx.program_id {
         return Ok(());
@@ -835,7 +841,7 @@ fn dispatch_cpi(
                     return Err("CPI System allocate: missing args".into());
                 }
                 require_writable(ctx, &accounts[0])?;
-                require_system_or_self_owned(ctx, state, &accounts[0])?;
+                require_system_or_self_owned(ctx, state, &accounts[0], elevated_signer)?;
                 let space = u64::from_le_bytes(data[1..9].try_into().unwrap()) as usize;
                 let mut changes = account_data::allocate(state, &accounts[0], space)?;
                 ctx.changes.append(&mut changes);
@@ -847,7 +853,7 @@ fn dispatch_cpi(
                     return Err("CPI System assign: missing args".into());
                 }
                 require_writable(ctx, &accounts[0])?;
-                require_system_or_self_owned(ctx, state, &accounts[0])?;
+                require_system_or_self_owned(ctx, state, &accounts[0], elevated_signer)?;
                 let mut owner = [0u8; 32];
                 owner.copy_from_slice(&data[1..33]);
                 let mut changes = account_data::assign(state, &accounts[0], &owner)?;
@@ -1998,6 +2004,118 @@ mod tests {
         assert_eq!(state.get(&alice).unwrap().balance, 1_000);
         assert_eq!(state.get(&alice).unwrap().nonce, 0);
         assert_eq!(state.get(&bob).unwrap().balance, 0);
+    }
+
+    #[test]
+    fn system_cpi_allocate_and_assign_require_the_account_signer() {
+        use crate::svm::account_data::{get_len, get_owner};
+        use crate::svm::programs::{SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID};
+
+        let mut state = StateTree::new();
+        let alice = AccountId::from_bytes([0x11; 32]);
+        let fresh = AccountId::from_bytes([0x31; 32]);
+        let taken = AccountId::from_bytes([0x32; 32]);
+        state.insert(Account::new(alice));
+        state.insert(Account::new(fresh));
+        state.insert(Account::new(taken));
+
+        let invoke = |account: &[u8; 32], data: &[u8]| {
+            let mut ix = Vec::new();
+            ix.extend_from_slice(&SYSTEM_PROGRAM_ID);
+            ix.push(1);
+            ix.extend_from_slice(account);
+            ix.extend_from_slice(&(data.len() as u16).to_le_bytes());
+            ix.extend_from_slice(data);
+            ix
+        };
+        let code = asm_text(&format!(
+            "
+            add64 r1, {ix_data_off}
+            mov64 r5, 0
+            syscall {syscall}
+            mov64 r0, 0
+            exit
+            ",
+            syscall = SYSCALL_SOL_INVOKE_SIGNED,
+            ix_data_off = ix_data_off(2),
+        ));
+        let program_id = deploy_text(&mut state, &alice, &code);
+        let metas = |account: [u8; 32], signer: bool| {
+            vec![
+                account_layout::SvmAccountMeta {
+                    pubkey: *alice.as_bytes(),
+                    is_signer: true,
+                    is_writable: true,
+                },
+                account_layout::SvmAccountMeta {
+                    pubkey: account,
+                    is_signer: signer,
+                    is_writable: true,
+                },
+            ]
+        };
+        let mut allocate_ix = vec![0x02];
+        allocate_ix.extend_from_slice(&32u64.to_le_bytes());
+
+        let err = execute_bpf_program_metas(
+            &mut state,
+            &alice,
+            &program_id,
+            &metas(*fresh.as_bytes(), false),
+            &invoke(fresh.as_bytes(), &allocate_ix),
+        )
+        .unwrap_err();
+        assert!(err.contains("not a signer"), "{err}");
+        assert_eq!(get_len(&state, fresh.as_bytes()), 0);
+
+        // A zero-length allocate stays inside the serialized account region.
+        // Growing the blob is refused by writeback, which is outside this check.
+        let mut allocate_zero = vec![0x02];
+        allocate_zero.extend_from_slice(&0u64.to_le_bytes());
+        execute_bpf_program_metas(
+            &mut state,
+            &alice,
+            &program_id,
+            &metas(*fresh.as_bytes(), true),
+            &invoke(fresh.as_bytes(), &allocate_zero),
+        )
+        .unwrap();
+        assert_eq!(get_len(&state, fresh.as_bytes()), 0);
+        assert_eq!(get_owner(&state, fresh.as_bytes()), SYSTEM_PROGRAM_ID);
+
+        let mut assign = vec![0x03];
+        assign.extend_from_slice(&TOKEN_PROGRAM_ID);
+        let err = execute_bpf_program_metas(
+            &mut state,
+            &alice,
+            &program_id,
+            &metas(*taken.as_bytes(), false),
+            &invoke(taken.as_bytes(), &assign),
+        )
+        .unwrap_err();
+        assert!(err.contains("not a signer"), "{err}");
+        assert_eq!(get_owner(&state, taken.as_bytes()), SYSTEM_PROGRAM_ID);
+
+        execute_bpf_program_metas(
+            &mut state,
+            &alice,
+            &program_id,
+            &metas(*taken.as_bytes(), true),
+            &invoke(taken.as_bytes(), &assign),
+        )
+        .unwrap();
+        assert_eq!(get_owner(&state, taken.as_bytes()), TOKEN_PROGRAM_ID);
+
+        let err = execute_bpf_program_metas(
+            &mut state,
+            &alice,
+            &program_id,
+            &metas(*taken.as_bytes(), true),
+            &invoke(taken.as_bytes(), &allocate_ix),
+        )
+        .unwrap_err();
+        assert!(err.contains("owned by another program"), "{err}");
+        assert_eq!(get_len(&state, taken.as_bytes()), 0);
     }
 
     #[test]
