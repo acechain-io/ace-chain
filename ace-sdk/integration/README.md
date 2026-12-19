@@ -25,6 +25,7 @@ Unique721 eNFT. The plaintext is never stored on chain; the URI is
 | `shared/contract.ts` | Request/result types, normalization, deterministic invoice plaintext, collection and URI derivation |
 | `shared/rpc.ts` | JSON-RPC reads used to locate the collection and minted token |
 | `local/typescript/` | Node/TypeScript local minter and CLI sample |
+| `local/dotnet/` | VB.NET (.NET 8) local minter sample using the ACE-GF C ABI |
 | `gateway/server.ts` | Reference HTTP gateway (`POST /v1/invoices/mint`, `GET /health`) |
 | `gateway/httpClient.ts` | TypeScript client for the gateway |
 | `gateway/client-curl/` | Shell/curl sample and request template |

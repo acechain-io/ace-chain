@@ -83,6 +83,12 @@ const result = await minter.mintInvoice({
 `LocalInvoiceMinter.open` also accepts injectable `account`, `seal`, and
 `rpcCall` dependencies for tests.
 
+## VB.NET
+
+`dotnet/` is a .NET 8 console sample that mints an encrypted invoice eNFT
+directly from JSON-RPC through the ACE-GF C ABI (`libacegf`). See
+`dotnet/README.md` for prerequisites and environment variables.
+
 ## Limits and assumptions
 
 - Amounts must fit in `u128`; chain graph limits are `doc_type` <= 32 bytes,
