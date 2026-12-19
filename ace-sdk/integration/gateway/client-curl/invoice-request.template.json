@@ -1,0 +1,30 @@
+{
+  "requestId": "curl-example-2026-0001",
+  "invoice": {
+    "docNumber": "INV-2026-0001",
+    "legalId": "VAT-2026-0001",
+    "currency": "EUR",
+    "faceAmount": "100000",
+    "financingBase": "80000",
+    "dueAt": 1798761600,
+    "sellerName": "Demo Seller",
+    "buyerName": "Demo Buyer",
+    "description": "Invoice minted through the ACE invoice gateway",
+    "lineItems": [
+      {
+        "description": "Consulting services",
+        "quantity": "1",
+        "unitPrice": "100000",
+        "amount": "100000"
+      }
+    ],
+    "source": {
+      "application": "curl",
+      "sheet": "Invoice",
+      "row": 2
+    }
+  },
+  "recipient": {
+    "card": {}
+  }
+}

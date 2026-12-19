@@ -89,6 +89,23 @@ fn invalid_cstr_arg(name: &str) -> *mut c_char {
     to_cstring(json.to_string())
 }
 
+/// Length of a transaction credential preimage (`ace_runtime::crypto::attestation`):
+/// `alg_tag ‖ obj_hash(32) ‖ idcom(32) ‖ domain(8) ‖ context_tag(16)`.
+const ATTESTATION_MESSAGE_LEN: usize = 89;
+
+/// Must match `ace_runtime::crypto::ACE_NATIVE_ID_DOMAIN` (asserted in tests).
+const ACE_NATIVE_ID_DOMAIN: [u8; 32] = *b"ACE-NATIVE-ID-DOMAIN-v1\0\0\0\0\0\0\0\0\0";
+
+fn zeroize_field_values<T: Copy>(values: &mut [T], zero: T) {
+    for value in values.iter_mut() {
+        // Volatile writes keep the compiler from eliding secret wiping.
+        unsafe {
+            std::ptr::write_volatile(value as *mut T, zero);
+        }
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Free a string returned by any acegf_* function
 #[no_mangle]
 pub unsafe extern "C" fn acegf_free_string(ptr: *mut c_char) {
@@ -306,6 +323,199 @@ pub unsafe extern "C" fn acegf_ed25519_verify(
             "false".to_string()
         }),
         Err(e) => to_cstring(format!("error:{}", e)),
+    }
+}
+
+// =====================================================
+// Public Keys (derived from mnemonic; REV never leaves)
+// =====================================================
+
+/// Raw Ed25519 (Solana stream) public key as lowercase hex (32 bytes / 64 chars).
+/// Returns `"error:..."` on failure.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_ed25519_pubkey_hex(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    use ed25519_dalek::SigningKey;
+
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+
+    match ACEGFCore::unseal_to_seeds(mnemonic_str, pass, None) {
+        Ok(mut seeds) => {
+            let pk = SigningKey::from_bytes(&*seeds.ed25519_solana).verifying_key();
+            ACEGFCore::clear_scheme_seeds(&mut seeds);
+            to_cstring(hex::encode(pk.to_bytes()))
+        }
+        Err(e) => to_cstring(format!("error:{e}")),
+    }
+}
+
+/// Raw ML-DSA-44 public key as lowercase hex (1312 bytes / 2624 chars).
+/// Returns `"error:..."` on failure.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_ml_dsa_44_pubkey_hex(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    use crate::pqclean_ffi::MlDsa44;
+
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+
+    let mut seeds = match ACEGFCore::unseal_to_seeds(mnemonic_str, pass, None) {
+        Ok(s) => s,
+        Err(e) => return to_cstring(format!("error:{e:?}")),
+    };
+    let result = MlDsa44::keypair_from_seed(&seeds.ml_dsa_44);
+    ACEGFCore::clear_scheme_seeds(&mut seeds);
+
+    match result {
+        Ok((pk, _)) => to_cstring(hex::encode(pk)),
+        Err(e) => to_cstring(format!("error:{e}")),
+    }
+}
+
+/// Raw SLH-DSA-SHA2-128s public key as lowercase hex (32 bytes / 64 chars).
+/// Returns `"error:..."` on failure.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_slh_dsa_sha2_128s_pubkey_hex(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    use crate::pqclean_ffi::SlhDsaSha2128s;
+
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+
+    let mut seeds = match ACEGFCore::unseal_to_seeds(mnemonic_str, pass, None) {
+        Ok(s) => s,
+        Err(e) => return to_cstring(format!("error:{e:?}")),
+    };
+    let result = SlhDsaSha2128s::keypair_from_seed(&seeds.slh_dsa_sha2_128s);
+    ACEGFCore::clear_scheme_seeds(&mut seeds);
+
+    match result {
+        Ok((pk, _)) => to_cstring(hex::encode(pk)),
+        Err(e) => to_cstring(format!("error:{e}")),
+    }
+}
+
+// =====================================================
+// Native Identity and Transaction Credentials
+// =====================================================
+
+/// Poseidon native identity `id_com` as lowercase hex (32 bytes / 64 chars):
+/// `Poseidon2(TAG_ID_COM, REV || ACE_NATIVE_ID_DOMAIN || chain_id)`.
+/// REV is recovered inside ACE-GF, used only for this hash, and zeroized.
+/// Returns `"error:..."` on failure.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_native_identity_id(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+    chain_id: u32,
+) -> *mut c_char {
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+
+    match native_identity_id_internal(mnemonic_str, pass, chain_id) {
+        Ok(id) => to_cstring(hex::encode(id)),
+        Err(e) => to_cstring(format!("error:{e}")),
+    }
+}
+
+fn native_identity_id_internal(
+    mnemonic: &str,
+    passphrase: &str,
+    chain_id: u32,
+) -> Result<[u8; 32], String> {
+    let rev = crate::private_note_wallet::recover_rev(mnemonic, passphrase)?;
+    let mut rev_elements = zk_ace::stwo::types::bytes_to_elements(&*rev);
+    let salt_elements = zk_ace::stwo::types::bytes_to_elements(&ACE_NATIVE_ID_DOMAIN);
+    let domain_elements = zk_ace::stwo::types::u64_to_domain_elements(chain_id as u64);
+
+    let mut inputs = Vec::with_capacity(rev_elements.len() + salt_elements.len() + domain_elements.len());
+    inputs.extend_from_slice(&rev_elements);
+    inputs.extend_from_slice(&salt_elements);
+    inputs.extend_from_slice(&domain_elements);
+
+    let id = zk_ace::stwo::native::hash::poseidon2_hash(
+        zk_ace::stwo::native::hash::TAG_ID_COM,
+        &inputs,
+    );
+    let bytes = zk_ace::stwo::types::elements_to_bytes(&id);
+
+    let zero = zk_ace::stwo::types::bytes_to_elements(&[0u8; 32])[0];
+    zeroize_field_values(&mut rev_elements, zero);
+    zeroize_field_values(&mut inputs, zero);
+    Ok(bytes)
+}
+
+fn sign_ed25519_raw(mnemonic: &str, passphrase: &str, message: &[u8]) -> Result<Vec<u8>, String> {
+    ACEGF::sign_message_internal(mnemonic, passphrase, None, message, 0)
+        .map_err(|e| e.to_string())
+}
+
+fn sign_ml_dsa_44_raw(mnemonic: &str, passphrase: &str, message: &[u8]) -> Result<Vec<u8>, String> {
+    use crate::pqclean_ffi::MlDsa44;
+
+    let mut seeds = ACEGFCore::unseal_to_seeds(mnemonic, passphrase, None)
+        .map_err(|e| format!("{e:?}"))?;
+    let result = MlDsa44::keypair_from_seed(&seeds.ml_dsa_44)
+        .and_then(|(_, sk)| MlDsa44::sign(&sk, message));
+    ACEGFCore::clear_scheme_seeds(&mut seeds);
+    result.map(|sig| sig.to_vec())
+}
+
+fn sign_slh_dsa_sha2_128s_raw(
+    mnemonic: &str,
+    passphrase: &str,
+    message: &[u8],
+) -> Result<Vec<u8>, String> {
+    use crate::pqclean_ffi::SlhDsaSha2128s;
+
+    let mut seeds = ACEGFCore::unseal_to_seeds(mnemonic, passphrase, None)
+        .map_err(|e| format!("{e:?}"))?;
+    let result = SlhDsaSha2128s::keypair_from_seed(&seeds.slh_dsa_sha2_128s)
+        .and_then(|(_, sk)| SlhDsaSha2128s::sign(&sk, message));
+    ACEGFCore::clear_scheme_seeds(&mut seeds);
+    result.map(|sig| sig.to_vec())
+}
+
+/// Sign a transaction credential preimage with the matching account key.
+/// `message` must be exactly 89 bytes, starting with algorithm tag
+/// 0 (Ed25519), 2 (ML-DSA-44) or 4 (SLH-DSA-SHA2-128s). Unlike
+/// `acegf_sign_message`, this signs `message` as-is (no generic prefix).
+/// Returns a Base64 signature, or `"error:..."` on failure.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_attestation_sign(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+    message: *const u8,
+    message_len: size_t,
+) -> *mut c_char {
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+
+    if message.is_null() {
+        return to_cstring("error:null pointer".to_string());
+    }
+    if message_len != ATTESTATION_MESSAGE_LEN {
+        return to_cstring("error:not a transaction credential preimage".to_string());
+    }
+    let message_slice = std::slice::from_raw_parts(message, message_len);
+
+    let result = match message_slice[0] {
+        0 => sign_ed25519_raw(mnemonic_str, pass, message_slice),
+        2 => sign_ml_dsa_44_raw(mnemonic_str, pass, message_slice),
+        4 => sign_slh_dsa_sha2_128s_raw(mnemonic_str, pass, message_slice),
+        other => Err(format!("unsupported credential algorithm tag {other}")),
+    };
+
+    match result {
+        Ok(sig) => to_cstring(Base64::encode_string(&sig)),
+        Err(e) => to_cstring(format!("error:{e}")),
     }
 }
 
@@ -670,6 +880,178 @@ pub unsafe extern "C" fn acegf_decrypt_for_recipient_pq(
     match ACEGF::decrypt_for_recipient_pq(mnemonic_str, pass, &payload, None) {
         Ok(plaintext) => to_cstring(Base64::encode_string(&plaintext)),
         Err(e) => to_cstring(format!("error:{}", e)),
+    }
+}
+
+/// Compact a v2 hybrid envelope the way the chain stores it:
+/// `blob.ciphertext` becomes a Base64 string instead of a JSON number array.
+fn compact_hybrid_v2_payload_json(
+    payload: &crate::acegf::HybridEncryptedV2Payload,
+) -> Result<String, String> {
+    #[derive(serde::Serialize)]
+    struct Blob<'a> {
+        iv_b64: &'a str,
+        ciphertext: String,
+    }
+    #[derive(serde::Serialize)]
+    struct Payload<'a> {
+        v: &'a str,
+        nonce_b64: &'a str,
+        sender_x25519_b64: &'a str,
+        recipient_x25519_b64: &'a str,
+        recipient_xkem_hash_b64: &'a str,
+        wrap: &'a crate::acegf::HybridEncryptedV2Wrap,
+        blob: Blob<'a>,
+    }
+
+    serde_json::to_string(&Payload {
+        v: &payload.v,
+        nonce_b64: &payload.nonce_b64,
+        sender_x25519_b64: &payload.sender_x25519_b64,
+        recipient_x25519_b64: &payload.recipient_x25519_b64,
+        recipient_xkem_hash_b64: &payload.recipient_xkem_hash_b64,
+        wrap: &payload.wrap,
+        blob: Blob {
+            iv_b64: &payload.blob.iv_b64,
+            ciphertext: Base64::encode_string(&payload.blob.ciphertext),
+        },
+    })
+    .map_err(|e| format!("serialization failed: {e}"))
+}
+
+fn expand_v2_ciphertext_field(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+    if let Some(value) = obj.get_mut("ciphertext") {
+        if let Some(b64) = value.as_str() {
+            let bytes = Base64::decode_vec(b64)
+                .map_err(|e| format!("invalid base64 ciphertext: {e}"))?;
+            *value = serde_json::Value::Array(bytes.into_iter().map(serde_json::Value::from).collect());
+        }
+    }
+    Ok(())
+}
+
+/// Parse a v2 hybrid envelope in either compact (Base64 `blob.ciphertext`)
+/// or expanded (JSON number array) form.
+fn parse_hybrid_v2_payload_json(
+    payload_json: &str,
+) -> Result<crate::acegf::HybridEncryptedV2Payload, String> {
+    let mut value: serde_json::Value = serde_json::from_str(payload_json)
+        .map_err(|e| format!("failed to parse HybridEncryptedV2Payload JSON: {e}"))?;
+    if let Some(obj) = value.as_object_mut() {
+        if let Some(blob) = obj.get_mut("blob").and_then(|v| v.as_object_mut()) {
+            expand_v2_ciphertext_field(blob)?;
+        }
+        expand_v2_ciphertext_field(obj)?;
+    }
+    serde_json::from_value(value)
+        .map_err(|e| format!("failed to parse HybridEncryptedV2Payload JSON: {e}"))
+}
+
+/// Encrypt `plaintext` for a recipient using the v2 hybrid KEM envelope
+/// (X25519 + ML-KEM-768 with sender binding), matching the WASM v2 export.
+///
+/// `nonce_b64` may be an empty string for a fresh random 16-byte nonce, or a
+/// Base64-encoded 16-byte nonce for deterministic wrap generation.
+///
+/// On success returns compact envelope JSON (the chain storage form):
+/// `blob.ciphertext` is Base64 rather than a JSON number array. On failure
+/// returns `"error:..."`. The caller must free the returned pointer via
+/// [`acegf_free_string`]. No envelope size limit is imposed here.
+#[no_mangle]
+pub unsafe extern "C" fn acegf_encrypt_for_recipient_pq_v2(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+    recipient_x25519_b64: *const c_char,
+    recipient_xkem_b64: *const c_char,
+    nonce_b64: *const c_char,
+    plaintext: *const u8,
+    plaintext_len: size_t,
+) -> *mut c_char {
+    if recipient_x25519_b64.is_null()
+        || recipient_xkem_b64.is_null()
+        || nonce_b64.is_null()
+        || plaintext.is_null()
+    {
+        return to_cstring("error:null pointer".to_string());
+    }
+
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+    let recipient_x25519 = cstr_arg!(
+        recipient_x25519_b64,
+        return invalid_cstr_plain(stringify!(recipient_x25519_b64))
+    );
+    let recipient_xkem = cstr_arg!(
+        recipient_xkem_b64,
+        return invalid_cstr_plain(stringify!(recipient_xkem_b64))
+    );
+    let nonce_str = cstr_arg!(nonce_b64, return invalid_cstr_plain(stringify!(nonce_b64)));
+    let plaintext_slice = std::slice::from_raw_parts(plaintext, plaintext_len);
+
+    let nonce_opt: Option<[u8; 16]> = if nonce_str.is_empty() {
+        None
+    } else {
+        match Base64::decode_vec(nonce_str) {
+            Ok(v) if v.len() == 16 => {
+                let mut nonce = [0u8; 16];
+                nonce.copy_from_slice(&v);
+                Some(nonce)
+            }
+            Ok(v) => {
+                return to_cstring(format!(
+                    "error:nonce must be 16 bytes after base64 decode, got {}",
+                    v.len()
+                ))
+            }
+            Err(e) => {
+                return to_cstring(format!("error:failed to decode nonce base64: {e}"))
+            }
+        }
+    };
+
+    match ACEGF::encrypt_for_recipient_pq_v2(
+        mnemonic_str,
+        pass,
+        recipient_x25519,
+        recipient_xkem,
+        nonce_opt.as_ref(),
+        plaintext_slice,
+    ) {
+        Ok(payload) => match compact_hybrid_v2_payload_json(&payload) {
+            Ok(json) => to_cstring(json),
+            Err(e) => to_cstring(format!("error:{e}")),
+        },
+        Err(e) => to_cstring(format!("error:{e}")),
+    }
+}
+
+/// Decrypt a v2 hybrid envelope using `mnemonic + passphrase`.
+///
+/// Accepts both compact JSON (Base64 `blob.ciphertext`, as stored on chain)
+/// and expanded JSON (number array, as emitted by the WASM export).
+/// Returns the Base64-encoded plaintext on success, or `"error:..."` on
+/// failure. The caller must free the returned pointer via
+/// [`acegf_free_string`].
+#[no_mangle]
+pub unsafe extern "C" fn acegf_decrypt_for_recipient_pq_v2(
+    mnemonic: *const c_char,
+    passphrase: *const c_char,
+    payload_json: *const c_char,
+) -> *mut c_char {
+    let mnemonic_str = cstr_arg!(mnemonic, return invalid_cstr_plain(stringify!(mnemonic)));
+    let pass = cstr_arg!(passphrase, return invalid_cstr_plain(stringify!(passphrase)));
+    let payload_json_str = cstr_arg!(payload_json, return invalid_cstr_plain(stringify!(payload_json)));
+
+    let payload = match parse_hybrid_v2_payload_json(payload_json_str) {
+        Ok(p) => p,
+        Err(e) => return to_cstring(format!("error:{e}")),
+    };
+
+    match ACEGF::decrypt_for_recipient_pq_v2(mnemonic_str, pass, &payload, None) {
+        Ok(plaintext) => to_cstring(Base64::encode_string(&plaintext)),
+        Err(e) => to_cstring(format!("error:{e}")),
     }
 }
 
@@ -2193,4 +2575,16 @@ fn parse_bitcoin_tx_json(tx_json: &str) -> Result<UnsignedTx, String> {
         outputs,
         locktime,
     })
+}
+
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn native_id_domain_matches_ace_runtime() {
+        assert_eq!(
+            super::ACE_NATIVE_ID_DOMAIN,
+            ace_runtime::crypto::ACE_NATIVE_ID_DOMAIN
+        );
+    }
 }

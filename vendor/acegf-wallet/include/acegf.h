@@ -161,6 +161,34 @@ char *acegf_ed25519_verify(const char *pubkey_b64,
                            const uint8_t *signature,
                            size_t signature_len);
 
+// Raw Ed25519 (Solana stream) public key as lowercase hex (32 bytes / 64 chars).
+// Returns `"error:..."` on failure.
+char *acegf_ed25519_pubkey_hex(const char *mnemonic, const char *passphrase);
+
+// Raw ML-DSA-44 public key as lowercase hex (1312 bytes / 2624 chars).
+// Returns `"error:..."` on failure.
+char *acegf_ml_dsa_44_pubkey_hex(const char *mnemonic, const char *passphrase);
+
+// Raw SLH-DSA-SHA2-128s public key as lowercase hex (32 bytes / 64 chars).
+// Returns `"error:..."` on failure.
+char *acegf_slh_dsa_sha2_128s_pubkey_hex(const char *mnemonic, const char *passphrase);
+
+// Poseidon native identity `id_com` as lowercase hex (32 bytes / 64 chars):
+// `Poseidon2(TAG_ID_COM, REV || ACE_NATIVE_ID_DOMAIN || chain_id)`.
+// REV is recovered inside ACE-GF, used only for this hash, and zeroized.
+// Returns `"error:..."` on failure.
+char *acegf_native_identity_id(const char *mnemonic, const char *passphrase, uint32_t chain_id);
+
+// Sign a transaction credential preimage with the matching account key.
+// `message` must be exactly 89 bytes, starting with algorithm tag
+// 0 (Ed25519), 2 (ML-DSA-44) or 4 (SLH-DSA-SHA2-128s). Unlike
+// `acegf_sign_message`, this signs `message` as-is (no generic prefix).
+// Returns a Base64 signature, or `"error:..."` on failure.
+char *acegf_attestation_sign(const char *mnemonic,
+                             const char *passphrase,
+                             const uint8_t *message,
+                             size_t message_len);
+
 char *acegf_compute_dh_key(const char *mnemonic, const char *passphrase, const char *peer_pub_b64);
 
 char *acegf_change_passphrase(const char *mnemonic,
@@ -265,6 +293,35 @@ char *acegf_encrypt_for_recipient_pq(const char *recipient_x25519_b64,
 char *acegf_decrypt_for_recipient_pq(const char *mnemonic,
                                      const char *passphrase,
                                      const char *payload_json);
+
+// Encrypt `plaintext` for a recipient using the v2 hybrid KEM envelope
+// (X25519 + ML-KEM-768 with sender binding), matching the WASM v2 export.
+//
+// `nonce_b64` may be an empty string for a fresh random 16-byte nonce, or a
+// Base64-encoded 16-byte nonce for deterministic wrap generation.
+//
+// On success returns compact envelope JSON (the chain storage form):
+// `blob.ciphertext` is Base64 rather than a JSON number array. On failure
+// returns `"error:..."`. The caller must free the returned pointer via
+// [`acegf_free_string`]. No envelope size limit is imposed here.
+char *acegf_encrypt_for_recipient_pq_v2(const char *mnemonic,
+                                        const char *passphrase,
+                                        const char *recipient_x25519_b64,
+                                        const char *recipient_xkem_b64,
+                                        const char *nonce_b64,
+                                        const uint8_t *plaintext,
+                                        size_t plaintext_len);
+
+// Decrypt a v2 hybrid envelope using `mnemonic + passphrase`.
+//
+// Accepts both compact JSON (Base64 `blob.ciphertext`, as stored on chain)
+// and expanded JSON (number array, as emitted by the WASM export).
+// Returns the Base64-encoded plaintext on success, or `"error:..."` on
+// failure. The caller must free the returned pointer via
+// [`acegf_free_string`].
+char *acegf_decrypt_for_recipient_pq_v2(const char *mnemonic,
+                                        const char *passphrase,
+                                        const char *payload_json);
 
 // Decrypt with passkey PRF key (buffer-based version for Flutter FFI)
 //

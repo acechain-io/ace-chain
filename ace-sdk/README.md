@@ -55,6 +55,13 @@ ACEGF_ENV_FILE=./.acegf.env RPC_URL=https://testnet.acechain.io/rpc CHAIN_ID=122
 ACE_GF_WASM_DIR=../vendor/acegf-wallet/pkg npx tsx examples/graph-commercial-paper.ts
 ```
 
+## Integration kit
+
+`integration/` holds integrator-facing samples for minting encrypted invoice eNFTs from line-of-business apps:
+`local/` keeps the ACE-GF identity in the calling process (TypeScript), and `gateway/` puts one identity behind a
+small HTTP service for Excel/VBA, curl, Java and other clients. See `integration/README.md` for the shared contract,
+run commands, and the security boundaries.
+
 ## Tests
 
 ```bash
