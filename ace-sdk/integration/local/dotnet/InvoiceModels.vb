@@ -1,20 +1,71 @@
 Imports System
+Imports System.Collections.Generic
 Imports System.IO
 Imports System.Text.Json
+Imports System.Text.RegularExpressions
 
 Public NotInheritable Class InvoiceInput
     Public Property DocNumber As String = ""
     Public Property LegalId As String = ""
-    Public Property Currency As String = "EUR"
+    Public Property Currency As String = ""
     ''' <summary>Gross face amount in integer minor units, decimal string.</summary>
     Public Property FaceAmount As String = ""
     ''' <summary>Financeable part in integer minor units; empty defaults to FaceAmount.</summary>
+    Public Property FinancingBase As String = ""
+    ''' <summary>Unix seconds; unset defaults to now. Zero is an explicit value.</summary>
+    Public Property IssuedAt As Long?
+    ''' <summary>Unix seconds; unset defaults to 30 days after IssuedAt. Zero means no due date.</summary>
+    Public Property DueAt As Long?
+    Public Property SellerName As String = ""
+    Public Property BuyerName As String = ""
+    Public Property Description As String = ""
+    Public Property LineItems As List(Of InvoiceLineItem) = Nothing
+    Public Property Source As InvoiceSource = Nothing
+End Class
+
+Public NotInheritable Class InvoiceLineItem
+    Public Property Description As String = ""
+    Public Property Quantity As String = ""
+    Public Property UnitPrice As String = ""
+    Public Property Amount As String = ""
+End Class
+
+Public NotInheritable Class InvoiceSource
+    Public Property Application As String = ""
+    Public Property Workbook As String = ""
+    Public Property Sheet As String = ""
+    Public Property File As String = ""
+    Public Property Row As Long?
+End Class
+
+Friend NotInheritable Class NormalizedInvoice
+    Public Property DocNumber As String = ""
+    Public Property LegalId As String = ""
+    Public Property Currency As String = ""
+    Public Property FaceAmount As String = ""
     Public Property FinancingBase As String = ""
     Public Property IssuedAt As Long
     Public Property DueAt As Long
     Public Property SellerName As String = ""
     Public Property BuyerName As String = ""
     Public Property Description As String = ""
+    Public Property LineItems As List(Of NormalizedLineItem) = Nothing
+    Public Property Source As NormalizedInvoiceSource = Nothing
+End Class
+
+Friend NotInheritable Class NormalizedLineItem
+    Public Property Description As String = ""
+    Public Property Quantity As String = ""
+    Public Property UnitPrice As String = ""
+    Public Property Amount As String = ""
+End Class
+
+Friend NotInheritable Class NormalizedInvoiceSource
+    Public Property Application As String = ""
+    Public Property Workbook As String = ""
+    Public Property Sheet As String = ""
+    Public Property File As String = ""
+    Public Property Row As Long? = Nothing
 End Class
 
 Public NotInheritable Class RecipientKeys
@@ -51,12 +102,19 @@ Public NotInheritable Class RecipientKeys
                 Dim isHex = (c >= "0"c AndAlso c <= "9"c) OrElse (c >= "a"c AndAlso c <= "f"c)
                 If Not isHex Then Throw New InvalidDataException("recipient idCom must be lowercase 32-byte hex")
             Next
-            If keys.X25519B64 = "" OrElse keys.XkemB64 = "" Then
-                Throw New InvalidDataException("recipient JSON needs x25519 and xkem Base64 keys")
-            End If
+            ValidateBase64(keys.X25519B64, "recipient.x25519", 4096)
+            ValidateBase64(keys.XkemB64, "recipient.xkem", 8192)
             Return keys
         End Using
     End Function
+
+    Friend Shared Sub ValidateBase64(value As String, field As String, maxLength As Integer)
+        If String.IsNullOrEmpty(value) Then Throw New ArgumentException(field & " is required")
+        If value.Length > maxLength Then Throw New ArgumentException(field & " is longer than " & maxLength & " characters")
+        If Not Regex.IsMatch(value, "^[A-Za-z0-9+/]+={0,2}\z", RegexOptions.CultureInvariant) Then
+            Throw New ArgumentException(field & " must be Base64")
+        End If
+    End Sub
 End Class
 
 Public NotInheritable Class MintResult
@@ -69,6 +127,9 @@ Public NotInheritable Class MintResult
     Public Property ContentCommitment As String = ""
     Public Property Uri As String = ""
     Public Property EnvelopeBytes As Integer
+    Public Property GraphDocumentId As String = ""
+    Public Property GraphTx As String = ""
+    Public Property GraphBlockSlot As ULong
 End Class
 
 Friend Module JsonHelpers

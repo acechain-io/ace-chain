@@ -21,7 +21,9 @@ JSON-RPC.
    Copy the resulting shared library next to the executable (or make it
    loadable via the platform library path). The P/Invoke name is `acegf`.
 3. An ACE-GF identity file with `ACEGF_MNEMONIC` and `ACEGF_PASSPHRASE`, or
-   those variables set directly, plus `ACEGF_ENV_FILE` if using a file.
+   those variables set directly, plus `ACEGF_ENV_FILE` if using a file. On
+   Unix-like systems the file must not be accessible to group or others
+   (`chmod 600`).
 4. A recipient JSON file. `RecipientKeys.LoadFromFile` accepts either flat keys
    or a wallet contact card shape:
 
@@ -50,11 +52,14 @@ ACEGF_ENV_FILE=/path/to/.acegf.env
 # Optional invoice overrides:
 # INVOICE_DOC_NUMBER, INVOICE_LEGAL_ID, INVOICE_CURRENCY,
 # INVOICE_FACE_AMOUNT, INVOICE_FINANCING_BASE, SELLER_NAME, BUYER_NAME
+# Set REGISTER_GRAPH_DOCUMENT=0 to skip the ace.invoice graph document.
 ```
 
 The account needs ACE for fees. `Program.vb` prints the issuer/recipient
 `id_com`, collection id, token id, mint transaction and block slot, content
-commitment, URI, and sealed envelope size.
+commitment, URI, sealed envelope size, and the `ace.invoice` graph document id
+and transaction. The sample includes one line item and a workbook source, and
+`InvoiceInput` supports `LineItems` and `Source` like the shared contract.
 
 ## Notes
 
